@@ -19,11 +19,16 @@ jobs:
       pull-requests: read
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-          fetch-depth: 0
+      - name: Checkout SHA-256 repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth_b64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')
+          git init -b main --object-format=sha256 .
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth_b64}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch origin "+refs/heads/*:refs/remotes/origin/*" "+refs/pull/*:refs/remotes/origin/pr/*"
+          git checkout "${GITHUB_SHA}"
 
       - name: Run automated verification suite
         run: python3 tests/run-tests.py
@@ -56,7 +61,7 @@ jobs:
           ls -lh hosted/extension.zip
 
       - name: Upload unsigned Chrome Web Store ZIP artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantum-readiness-inspector-${{ env.extension_version }}-unsigned-cws
           path: hosted/extension.zip
@@ -112,5 +117,6 @@ jobs:
             exit 0
           fi
           git commit -m "Publish ${extension_version} [ci skip]"
-          git pull --rebase origin main
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main

@@ -28,8 +28,16 @@ jobs:
   publish-cws:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout SHA-256 repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth_b64=$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')
+          git init -b main --object-format=sha256 .
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth_b64}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth 1 origin "${GITHUB_SHA}"
+          git checkout "${GITHUB_SHA}"
 
       - name: Run automated verification suite
         run: python3 tests/run-tests.py
@@ -56,7 +64,7 @@ jobs:
       - name: Authenticate via Google Cloud WIF or Service Account (if configured)
         id: gcp_auth
         if: ${{ vars.CWS_WIF_PROVIDER != '' || secrets.CWS_SERVICE_ACCOUNT_JSON != '' }}
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.CWS_WIF_PROVIDER }}
           service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
