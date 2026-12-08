@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Quantum Readiness Inspector",
   "short_name": "Quantum Ready",
-  "version": "2026.1208.1329.7",
+  "version": "2026.1208.1354.39",
   "description": "Rates website TLS connections for post-quantum readiness (X25519MLKEM768, TLS 1.3, cipher & X.509 analysis) with Extra Credit.",
   "minimum_chrome_version": "116",
   "permissions": [
