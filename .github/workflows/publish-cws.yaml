@@ -81,8 +81,8 @@ jobs:
           OAUTH_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           OAUTH_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           OAUTH_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-          PUBLISH_MODE: ${{ inputs.publish_mode || 'default_publish' }}
-          DEPLOY_PERCENTAGE: ${{ inputs.deploy_percentage || '100' }}
+          PUBLISH_MODE: ${{ github.event.inputs.publish_mode || 'default_publish' }}
+          DEPLOY_PERCENTAGE: ${{ github.event.inputs.deploy_percentage || '100' }}
         run: |
           set -euo pipefail
 
