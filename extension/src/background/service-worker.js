@@ -1,4 +1,4 @@
-import { evaluateConnection, summarizeWebsiteOrigins, parseUrlSafe } from "../shared/grader.js";
+import { evaluateConnection, summarizeWebsiteOrigins, parseUrlSafe, isBrowserProtectedUrl } from "../shared/grader.js";
 import { getGradeStyle } from "../shared/badge.js";
 
 const CDP_VERSION = "1.3";
@@ -243,8 +243,8 @@ async function inspectTabInstant(tabId) {
     const url = tab.url || tab.pendingUrl || "";
     const parsed = parseUrlSafe(url);
 
-    // Non-HTTPS tabs (chrome://, file://, about:, or unencrypted http://) don't need CDP attach
-    if (!parsed || parsed.protocol !== "https:") {
+    // Non-HTTPS tabs (chrome://, file://, about:, unencrypted http://) or Chrome Web Store protected tabs
+    if (!parsed || parsed.protocol !== "https:" || isBrowserProtectedUrl(url)) {
       const report = evaluateConnection({ url, source: "url-check" });
       await saveTabReport(tabId, report);
       return { ok: true, report };
@@ -281,6 +281,17 @@ async function inspectTabInstant(tabId) {
           error:
             "Chrome DevTools (or another debugger) is currently attached to this tab. Reload the page while DevTools is open (or check the 'Quantum' tab inside DevTools), or close DevTools and click Rescan."
         };
+      }
+
+      const lowerMsg = msg.toLowerCase();
+      if (
+        lowerMsg.includes("extensions gallery cannot be scripted") ||
+        lowerMsg.includes("cannot access contents of") ||
+        lowerMsg.includes("cannot access a chrome")
+      ) {
+        const report = evaluateConnection({ url, browserProtected: true, source: "url-check" });
+        await saveTabReport(tabId, report);
+        return { ok: true, report };
       }
 
       return {
@@ -448,7 +459,11 @@ async function inspectTabDeepOrigins(tabId) {
     const initialUrl = tab.url || "";
     const parsed = parseUrlSafe(initialUrl);
 
-    if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+    if (
+      !parsed ||
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      isBrowserProtectedUrl(initialUrl)
+    ) {
       const report = evaluateConnection({ url: initialUrl, source: "url-check" });
       await saveTabReport(tabId, report);
       return { ok: true, report };
@@ -458,6 +473,20 @@ async function inspectTabDeepOrigins(tabId) {
       await attachDebugger(tabId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const lowerMsg = msg.toLowerCase();
+      if (
+        lowerMsg.includes("extensions gallery cannot be scripted") ||
+        lowerMsg.includes("cannot access contents of") ||
+        lowerMsg.includes("cannot access a chrome")
+      ) {
+        const report = evaluateConnection({
+          url: initialUrl,
+          browserProtected: true,
+          source: "url-check"
+        });
+        await saveTabReport(tabId, report);
+        return { ok: true, report };
+      }
       return {
         ok: false,
         code: "DEBUGGER_BUSY",

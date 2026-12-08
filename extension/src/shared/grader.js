@@ -744,6 +744,15 @@ export function analyzeCertificate(certState = {}, overallSecurityState = "secur
  *   F : < 60 (or unencrypted HTTP / broken certificate / obsolete SSL–TLS 1.1)
  */
 export function computeGrade(baseScore, extraCreditPoints, flags = {}) {
+  if (flags.browserProtected) {
+    return {
+      grade: "N/A",
+      verdict: "Browser-Protected Store Page",
+      quantumReady: false,
+      tier: "na"
+    };
+  }
+
   if (flags.notApplicable) {
     return {
       grade: "N/A",
@@ -845,18 +854,20 @@ export function parseUrlSafe(urlStr) {
       return null;
     }
   }
-  const m = urlStr.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]+)(?:[/?#]|$)/);
+  const m = urlStr.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)\/\/([^/?#]+)(\/[^?#]*)?/);
   if (!m) {
     const schemeOnly = urlStr.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)/);
     if (!schemeOnly) return null;
     return {
       protocol: schemeOnly[1].toLowerCase(),
       hostname: "",
+      pathname: "",
       origin: urlStr
     };
   }
   const protocol = m[1].toLowerCase();
   const host = m[2];
+  const pathname = m[3] || "/";
   const hostname = host.startsWith("[")
     ? host.slice(0, host.indexOf("]") + 1)
     : host.split(":")[0];
@@ -864,8 +875,34 @@ export function parseUrlSafe(urlStr) {
     protocol,
     host,
     hostname,
+    pathname,
     origin: `${protocol}//${host}`
   };
+}
+
+/**
+ * Chromium restricts all extensions (including `chrome.debugger` and `chrome.scripting`)
+ * from accessing the Chrome Web Store / Edge Add-ons domains ("The extensions gallery
+ * cannot be scripted."). Detecting these up front lets the popup render a clean `N/A` card.
+ */
+export function isBrowserProtectedUrl(urlStr) {
+  const parsed = parseUrlSafe(urlStr);
+  if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
+    return false;
+  }
+  const host = (parsed.hostname || "").toLowerCase();
+  const path = parsed.pathname || "/";
+  if (host === "chromewebstore.google.com") return true;
+  if (host === "chrome.google.com" && (path === "/webstore" || path.startsWith("/webstore/"))) {
+    return true;
+  }
+  if (
+    host === "microsoftedge.microsoft.com" &&
+    (path === "/addons" || path.startsWith("/addons/"))
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function evaluateConnection(input = {}) {
@@ -876,9 +913,17 @@ export function evaluateConnection(input = {}) {
   const origin = parsedUrl && (scheme === "https" || scheme === "http") ? parsedUrl.origin : urlStr;
   const hostname = parsedUrl ? parsedUrl.hostname : urlStr;
 
-  // 1. Non-HTTP(S) internal browser / extension / file pages
-  if (!parsedUrl || (scheme !== "https" && scheme !== "http")) {
-    const gradeInfo = computeGrade(0, 0, { notApplicable: true });
+  // 1. Non-HTTP(S) internal browser / extension / file pages, or browser-protected store pages
+  const certState = input.certificateSecurityState || null;
+  const isProtectedStore =
+    (!certState || !certState.protocol) &&
+    (Boolean(input.browserProtected) || isBrowserProtectedUrl(urlStr));
+
+  if (!parsedUrl || (scheme !== "https" && scheme !== "http") || isProtectedStore) {
+    const gradeInfo = computeGrade(0, 0, {
+      notApplicable: true,
+      browserProtected: isProtectedStore
+    });
     return {
       url: urlStr,
       origin,
@@ -887,6 +932,10 @@ export function evaluateConnection(input = {}) {
       timestamp: Date.now(),
       source: input.source || "url-check",
       notApplicable: true,
+      browserProtected: isProtectedStore,
+      notApplicableReason: isProtectedStore
+        ? "Chrome blocks all extensions from attaching DevTools to the Chrome Web Store for browser security. Switch to any standard https:// tab to inspect its post-quantum TLS readiness."
+        : "",
       ...gradeInfo,
       baseScore: 0,
       extraCreditPoints: 0,
@@ -906,7 +955,6 @@ export function evaluateConnection(input = {}) {
   }
 
   // 2. Plain unencrypted HTTP
-  const certState = input.certificateSecurityState || null;
   if (scheme === "http" && (!certState || !certState.protocol)) {
     const isLocal =
       hostname === "localhost" ||

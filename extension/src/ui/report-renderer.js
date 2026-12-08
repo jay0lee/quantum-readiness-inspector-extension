@@ -77,8 +77,11 @@ export function renderQuantumReport(container, report, options = {}) {
     ? `<div class="notice-banner">${escapeHtml(options.note)}</div>`
     : "";
 
-  // Non-HTTP(S) internal browser pages
+  // Non-HTTP(S) internal browser pages or browser-protected extensions gallery pages
   if (report.notApplicable) {
+    const naDesc = report.notApplicableReason
+      ? escapeHtml(report.notApplicableReason)
+      : `Switch to an <code>https://</code> tab to rate its post-quantum TLS readiness.`;
     container.innerHTML = `
       ${noteHtml}
       <section class="hero-card" style="${heroVars}">
@@ -89,9 +92,9 @@ export function renderQuantumReport(container, report, options = {}) {
           <div class="verdict-row">
             <span class="verdict-title">${escapeHtml(report.verdict)}</span>
           </div>
-          <div class="origin-line" title="${escapeHtml(report.url)}">${escapeHtml(report.url || "Browser Page")}</div>
+          <div class="origin-line" title="${escapeHtml(report.url)}">${escapeHtml(report.origin || report.url || "Browser Page")}</div>
           <div class="card-desc">
-            Switch to an <code>https://</code> tab to rate its post-quantum TLS readiness.
+            ${naDesc}
           </div>
         </div>
       </section>

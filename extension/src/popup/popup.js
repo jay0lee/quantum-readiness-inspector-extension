@@ -35,8 +35,9 @@ function setError(message) {
 
 function updateReportView(report, note = "") {
   currentReport = report;
-  rescanBtn.disabled = false;
-  deepScanBtn.disabled = Boolean(report && report.notApplicable);
+  const isNa = Boolean(report && report.notApplicable);
+  rescanBtn.disabled = isNa;
+  deepScanBtn.disabled = isNa;
   copyJsonBtn.disabled = !report;
   renderQuantumReport(reportRoot, report, {
     note,

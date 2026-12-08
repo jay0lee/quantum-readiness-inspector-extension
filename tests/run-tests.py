@@ -519,6 +519,15 @@ const repChrome = evaluateConnection({{ url: "chrome://extensions" }});
 assertEq(repChrome.grade, "N/A", "chrome:// Grade N/A");
 assertEq(repChrome.notApplicable, true, "chrome:// notApplicable");
 
+const repCwsDev = evaluateConnection({{
+  url: "https://chrome.google.com/webstore/devconsole/f59b3da6-cb3f-4136-8174-07c9c8e8ea96/cmbdhhdilepfcndlalhjoialbfllcblg/edit/status"
+}});
+assertEq(repCwsDev.grade, "N/A", "Chrome Web Store devconsole Grade N/A");
+assertEq(repCwsDev.notApplicable, true, "Chrome Web Store devconsole notApplicable");
+assertEq(repCwsDev.browserProtected, true, "Chrome Web Store devconsole browserProtected");
+assertEq(isBrowserProtectedUrl("https://chromewebstore.google.com/detail/foo/abc"), true, "chromewebstore.google.com protected");
+assertEq(isBrowserProtectedUrl("https://www.google.com/search?q=webstore"), false, "google.com is NOT protected");
+
 // 8b. TLS Handshake SignatureScheme + WebPKI Issuing CA Registry Fallback (when Chrome omits raw DER bytes)
 // Case i: console.cloud.google.com (ECDSA P-256 leaf 0x0403 + Google Trust Services WE2 P-256 CA!)
 const repNoDerP256 = evaluateConnection({{
