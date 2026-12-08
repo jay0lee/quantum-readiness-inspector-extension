@@ -35,7 +35,8 @@ def eval_js(script_code: str, expect_async_marker: bool = False) -> str:
             # In Node, print the final expression value if the script ends with JSON.stringify(...)
             lines = script_code.rstrip().splitlines()
             if lines and lines[-1].startswith("JSON.stringify("):
-                lines[-1] = f"console.log({lines[-1]});"
+                expr = lines[-1].rstrip().rstrip(";")
+                lines[-1] = f"console.log({expr});"
                 wrapped = "\n".join(lines)
         proc = subprocess.run([node_bin, "-e", wrapped], capture_output=True, text=True)
         combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
