@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantum Readiness DevTools Panel</title>
+    <link rel="stylesheet" href="../ui/report.css" />
+  </head>
+  <body class="panel-mode">
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="../../icons/icon32.png" alt="Quantum Ready" class="brand-icon" />
+          <div>
+            <div class="brand-title">Quantum Readiness — DevTools Live Inspector</div>
+            <div class="brand-sub">
+              Live TLS Protocol, Post-Quantum Key Exchange, Cipher Strength, Certificate &amp; All Website Origins
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="sync-har-btn" class="btn">Sync Current HAR</button>
+          <button
+            type="button"
+            id="reload-capture-btn"
+            class="btn btn-primary"
+            title="Reload inspected tab bypassing cache to capture fresh TLS handshakes for all origins"
+          >
+            Reload &amp; Audit All Origins ↻
+          </button>
+          <button type="button" id="copy-json-btn" class="btn" disabled>Copy JSON</button>
+        </div>
+      </header>
+
+      <main id="panel-report-root">
+        <div class="loading-box">
+          <div class="spinner"></div>
+          <div>Syncing TLS telemetry from Chrome DevTools Network HAR…</div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="./panel.js"></script>
+  </body>
+</html>

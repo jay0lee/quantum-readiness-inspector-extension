@@ -1,0 +1,15 @@
+# Never commit extension private keys
+*.pem
+*.key
+
+# macOS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Python / Test caches
+__pycache__/
+*.py[codz]
+.pytest_cache/
+.venv/
+venv/

@@ -1,0 +1,139 @@
+name: Publish to Chrome Web Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_mode:
+        description: "Chrome Web Store submission mode"
+        required: true
+        default: "upload_only"
+        type: choice
+        options:
+          - upload_only
+          - default_publish
+          - staged_publish
+      deploy_percentage:
+        description: "Rollout percentage (1-100, used when publishing)"
+        required: false
+        default: "100"
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-cws:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run automated verification suite
+        run: python3 tests/run-tests.py
+
+      - name: Build clean unsigned ZIP for Chrome Web Store
+        run: |
+          stage_dir=$(mktemp -d)
+          cp -R extension/. "$stage_dir/"
+          # Guarantee no 'key' field is embedded in manifest.json so CWS manages signing
+          jq 'del(.key)' "$stage_dir/manifest.json" > "$stage_dir/manifest.tmp.json"
+          mv "$stage_dir/manifest.tmp.json" "$stage_dir/manifest.json"
+
+          ext_ver=$(jq -r '.version' "$stage_dir/manifest.json")
+          echo "Packaging unsigned CWS zip for version ${ext_ver}"
+
+          rm -f cws-unsigned.zip
+          (
+            cd "$stage_dir"
+            zip -r -X "$GITHUB_WORKSPACE/cws-unsigned.zip" . -x "*.DS_Store" -x "__MACOSX/*"
+          )
+          rm -rf "$stage_dir"
+          ls -lh cws-unsigned.zip
+
+      - name: Authenticate via Google Cloud WIF or Service Account (if configured)
+        id: gcp_auth
+        if: ${{ vars.CWS_WIF_PROVIDER != '' || secrets.CWS_SERVICE_ACCOUNT_JSON != '' }}
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.CWS_WIF_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+
+      - name: Upload & Publish via Chrome Web Store API v2
+        env:
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID || vars.CWS_PUBLISHER_ID }}
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID || vars.CWS_EXTENSION_ID }}
+          GCP_ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          OAUTH_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          OAUTH_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          OAUTH_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          PUBLISH_MODE: ${{ inputs.publish_mode || 'default_publish' }}
+          DEPLOY_PERCENTAGE: ${{ inputs.deploy_percentage || '100' }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PUBLISHER_ID}" ] || [ -z "${EXTENSION_ID}" ]; then
+            echo "::error::Missing CWS_PUBLISHER_ID or CWS_EXTENSION_ID (configure in GitHub Secrets or Variables after initial manual CWS upload)."
+            exit 1
+          fi
+
+          ACCESS_TOKEN="${GCP_ACCESS_TOKEN:-}"
+          if [ -z "${ACCESS_TOKEN}" ]; then
+            if [ -z "${OAUTH_CLIENT_ID}" ] || [ -z "${OAUTH_CLIENT_SECRET}" ] || [ -z "${OAUTH_REFRESH_TOKEN}" ]; then
+              echo "::error::Configure either Google Service Account/WIF (CWS_SERVICE_ACCOUNT_JSON / CWS_WIF_PROVIDER) OR OAuth secrets (CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN)."
+              exit 1
+            fi
+            echo "Exchanging OAuth2 refresh token for Chrome Web Store access token..."
+            token_resp=$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \
+              -d "client_id=${OAUTH_CLIENT_ID}" \
+              -d "client_secret=${OAUTH_CLIENT_SECRET}" \
+              -d "refresh_token=${OAUTH_REFRESH_TOKEN}" \
+              -d "grant_type=refresh_token")
+            ACCESS_TOKEN=$(printf '%s' "$token_resp" | jq -r '.access_token')
+          fi
+
+          echo "Uploading unsigned cws-unsigned.zip to Chrome Web Store API v2..."
+          upload_resp=$(curl -sS --fail-with-body \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "Content-Type: application/zip" \
+            -X POST \
+            --data-binary @cws-unsigned.zip \
+            "https://chromewebstore.googleapis.com/upload/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}:upload")
+
+          echo "$upload_resp" | jq .
+          upload_state=$(printf '%s' "$upload_resp" | jq -r '.uploadState // empty')
+          if [ "$upload_state" != "SUCCEEDED" ] && [ "$upload_state" != "IN_PROGRESS" ]; then
+            echo "::error::Chrome Web Store upload returned unexpected state: ${upload_state}"
+            exit 1
+          fi
+
+          if [ "${PUBLISH_MODE}" = "upload_only" ]; then
+            echo "Draft uploaded successfully (publish_mode=upload_only). Review and submit in the Chrome Web Store Developer Dashboard."
+            exit 0
+          fi
+
+          publish_type="DEFAULT_PUBLISH"
+          if [ "${PUBLISH_MODE}" = "staged_publish" ]; then
+            publish_type="STAGED_PUBLISH"
+          fi
+
+          payload=$(jq -n \
+            --arg pt "$publish_type" \
+            --argjson pct "${DEPLOY_PERCENTAGE}" \
+            '{ publishType: $pt, deployInfos: [{ deployPercentage: $pct }] }')
+
+          echo "Submitting item to Chrome Web Store (${publish_type}, ${DEPLOY_PERCENTAGE}% rollout)..."
+          pub_resp=$(curl -sS --fail-with-body \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -X POST \
+            -d "$payload" \
+            "https://chromewebstore.googleapis.com/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}:publish")
+
+          echo "$pub_resp" | jq .

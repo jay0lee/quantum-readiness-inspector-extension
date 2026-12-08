@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantum Readiness Inspector</title>
+    <link rel="stylesheet" href="../ui/report.css" />
+  </head>
+  <body class="popup-mode">
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <img src="../../icons/icon32.png" alt="Quantum Ready" class="brand-icon" />
+          <div>
+            <div class="brand-title">Quantum Readiness</div>
+            <div class="brand-sub">TLS Post-Quantum &amp; Extra Credit Grader</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="rescan-btn" class="btn" title="Instant TLS check (no reload)">
+            Rescan
+          </button>
+          <button
+            type="button"
+            id="deep-scan-btn"
+            class="btn btn-primary"
+            title="Reload tab bypassing cache to grade every subresource origin"
+          >
+            All Origins ↻
+          </button>
+        </div>
+      </header>
+
+      <main id="report-root">
+        <div class="loading-box">
+          <div class="spinner"></div>
+          <div>Inspecting TLS handshake &amp; X.509 certificate…</div>
+        </div>
+      </main>
+
+      <footer class="footer-bar">
+        <label
+          class="toggle-label"
+          title="Automatically inspect tabs on page load to update the toolbar grade badge (briefly attaches Chrome's debugger)"
+        >
+          <input type="checkbox" id="auto-badge-toggle" />
+          <span>Auto-grade badge on load</span>
+        </label>
+        <button type="button" id="copy-json-btn" class="btn" disabled>Copy JSON</button>
+      </footer>
+    </div>
+
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>

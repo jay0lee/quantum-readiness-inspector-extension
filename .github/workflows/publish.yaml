@@ -1,0 +1,116 @@
+name: Build extension
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    if: "!contains(github.event.head_commit.message, '[ci skip]')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+
+      - name: Run automated verification suite
+        run: python3 tests/run-tests.py
+
+      - name: Set Chrome-compatible version string
+        run: |
+          # Strip leading zeros on each segment so every integer is 0..65535
+          # with no leading zeros (required by Chrome CRX packer & Chrome Web Store)
+          year=$(date -u +"%Y")
+          mmdd=$((10#$(date -u +"%m%d")))
+          hhmm=$((10#$(date -u +"%H%M")))
+          sec=$((10#$(date -u +"%S")))
+          extension_version="${year}.${mmdd}.${hhmm}.${sec}"
+          echo "Extension version will be ${extension_version}"
+          echo "extension_version=${extension_version}" >> "$GITHUB_ENV"
+
+      - name: Update manifest version and build unsigned Chrome Web Store ZIP
+        run: |
+          tmpfile=$(mktemp)
+          jq ".version = \"${extension_version}\"" extension/manifest.json > "$tmpfile"
+          mv "$tmpfile" extension/manifest.json
+          cat extension/manifest.json
+
+          mkdir -vp hosted
+          rm -f hosted/extension.zip
+          (
+            cd extension
+            zip -r -X ../hosted/extension.zip . -x "*.DS_Store" -x "__MACOSX/*"
+          )
+          ls -lh hosted/extension.zip
+
+      - name: Upload unsigned Chrome Web Store ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantum-readiness-inspector-${{ env.extension_version }}-unsigned-cws
+          path: hosted/extension.zip
+          if-no-files-found: error
+
+      - name: Ensure Google Chrome is available for CRX packing
+        if: env.HAS_EXTENSION_KEY == 'true'
+        env:
+          HAS_EXTENSION_KEY: ${{ secrets.EXTENSION_KEY != '' }}
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Build signed CRX and update.xml (Self-Hosted / Enterprise)
+        env:
+          EXTENSION_KEY: ${{ secrets.EXTENSION_KEY }}
+        run: |
+          if [ -z "${EXTENSION_KEY}" ]; then
+            echo "Notice: EXTENSION_KEY secret is not configured yet. Skipping signed .crx and update.xml build (unsigned hosted/extension.zip was built)."
+            exit 0
+          fi
+
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          chmod 600 "$key_file"
+          printf '%s\n' "$EXTENSION_KEY" > "$key_file"
+
+          extension_id=$(bash ./get-extension-id.sh "$key_file")
+          echo "Derived Chrome Extension ID: ${extension_id}"
+
+          update_xml=$(cat update.xml.template)
+          update_xml="${update_xml//EXTENSION_VERSION/${extension_version}}"
+          update_xml="${update_xml//GITHUB_OWNER/${{ github.repository_owner }}}"
+          update_xml="${update_xml//EXTENSION_ID/${extension_id}}"
+          update_xml="${update_xml//GITHUB_REPO/${GITHUB_REPOSITORY#*/}}"
+
+          mkdir -vp hosted
+          printf '%s\n' "$update_xml" > hosted/update.xml
+          cat hosted/update.xml
+
+          CHROME_BIN=$(command -v google-chrome || command -v google-chrome-stable || command -v chrome)
+          "$CHROME_BIN" --pack-extension=./extension --pack-extension-key="$key_file"
+          mv -v extension.crx hosted/extension.crx
+
+      - name: Commit and push updated version & packages
+        if: github.event_name != 'pull_request'
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add extension/manifest.json hosted/
+          if git diff --quiet && git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Publish ${extension_version} [ci skip]"
+          git pull --rebase origin main
+          git push origin HEAD:main

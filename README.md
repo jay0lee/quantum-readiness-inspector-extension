@@ -1,1 +1,110 @@
-# quantum-readiness-inspector-extension
+# Quantum Readiness Inspector (Chrome Extension)
+
+A Manifest V3 Chrome Extension that inspects live Chrome DevTools Protocol (`Security` & `Network` domains) and DevTools Network HAR telemetry to grade the **Post-Quantum Cryptography (PQC) readiness** of the active tab and all subresource origins loaded by a website.
+
+---
+
+## Features
+
+- **Instant Toolbar Popup Scan (No Reload Needed)**:
+  Attaches `chrome.debugger` to enable the `Network` domain, fetches the raw DER X.509 certificate chain via `Network.getCertificate`, triggers a zero-reload `HEAD` probe (bypassing cache/ServiceWorker) to capture `securityDetails`, and immediately detaches so Chrome's debugger infobar does not linger.
+- **Pure-JS ASN.1 DER X.509 Certificate Chain Parser**:
+  Extracts exact server certificate public key algorithm, bit size / elliptic curve (`RSA 2048/4096`, `ECDSA P-256/P-384/P-521`, `Ed25519`), signature algorithm, and Post-Quantum / Hybrid X.509 OIDs (NIST FIPS 204 `ML-DSA-44/65/87`, FIPS 205 `SLH-DSA`, `Falcon`/`FN-DSA`, and IETF Composite ML-DSA).
+- **All-Origins Website Audit**:
+  Click **All Origins ↻** in the popup (or inspect live in the DevTools **Quantum** panel) to audit every CDN, API, and third-party origin loaded by the page.
+- **Dedicated Chrome DevTools `"Quantum"` Panel**:
+  Works right alongside Chrome's built-in **Security** and **Network** tabs using `chrome.devtools.network` HAR `_securityDetails` streaming—and automatically syncs with the toolbar popup even while DevTools holds the tab's debugger lock.
+- **Optional Auto-Badge Mode**:
+  Toggle **"Auto-grade badge on load"** in the popup footer to automatically display live grade badges (`A+`, `A`, `C`, `F`) on the toolbar icon as you browse.
+
+---
+
+## Quantum Readiness Grading & Extra Credit Rubric
+
+### Base Score (`0 – 100` points)
+
+| Component | Max Points | Scoring Rules |
+| :--- | :---: | :--- |
+| **1. Key Exchange (KEM)** | **55** | **55**: Standardized FIPS 203 / RFC 10024 PQC (`X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`)<br>**48**: Pre-standard draft PQC (`X25519Kyber768Draft00`, `CECPQ2`) or Category-1 `ML-KEM-512`<br>**18**: Stronger classical ephemeral (`P-384`, `P-521`, `X448`, `FFDHE-3072+`) — *Caps overall grade at **C***<br>**14**: 256-bit / 2048-bit classical ephemeral (`P-256`, `X25519`, `FFDHE-2048`) — *Shrinking quantum qubit margins & exposed to Harvest-Now-Decrypt-Later; caps overall grade at **C***<br>**0**: Static RSA / obsolete / unencrypted |
+| **2. Transport Protocol** | **20** | **20**: `TLS 1.3` or `QUIC` (`HTTP/3` over TLS 1.3)<br>**10**: `TLS 1.2`<br>**0**: `TLS 1.1` / `1.0` / `SSL` / Plain `HTTP` |
+| **3. Symmetric Cipher** | **15** | **15**: Modern AEAD (`AES_256_GCM`, `CHACHA20_POLY1305`, `AES_128_GCM`, `AES_CCM`)<br>**5**: Legacy CBC mode<br>**0**: Broken (`3DES`, `RC4`, `NULL`) |
+| **4. Certificate & Key Margin** | **10** | **10**: Valid trusted PQC/MTC certificate OR stronger interim classical key (`ECDSA P-384`/`P-521`, `Ed448`, `RSA-3072+`/`4096`)<br>**8**: Valid trusted transitional classical key (`RSA-2048`, `EC-256` / `P-256`, `Ed25519`) — *Safe against real-time forgery today, but industry & CNSA 2.0 guidance recommend moving to `P-384+` / `RSA-3072+` and PQC*<br>**5**: Minor passive mixed-content warning<br>**0**: Expired, untrusted, SHA-1 signature, RSA `< 2048`, or active mixed content |
+
+### Extra Credit (`+0` to `+25` Bonus Points above Base Score, Unlocking `A+`)
+
+A website with **`TLS 1.3` + `X25519MLKEM768` + `AES_128_GCM` + strong `P-384` / `RSA-3072+` certificate** earns **`100/100` (Grade `A`)** (`98/100` Grade `A` with a transitional `RSA-2048` or `EC-256` certificate). Extra Credit rewards higher security margins and Phase-2 post-quantum authentication on quantum-ready connections:
+
+- **`+10 pts` — NIST Category 5 KEM (`ML-KEM-1024`)**: Negotiating `SecP384r1MLKEM1024`, `X448MLKEM1024`, or `MLKEM1024`.
+- **`+5 pts` — 256-bit Grover-Resistant Symmetric Cipher**: Negotiating `AES_256_GCM` or `CHACHA20_POLY1305` (~128-bit post-quantum strength against Grover's search algorithm).
+- **`+10 pts` — Post-Quantum Server Certificate**: Server authenticates with a post-quantum or composite hybrid X.509 certificate (`ML-DSA`, `SLH-DSA`, `FN-DSA`, Composite ML-DSA).
+
+### Letter Grades (Classic Plus/Minus Scale)
+
+- **`A+`** (`97–125`, **requires Extra Credit > 0**): Quantum Ready + Extra Credit
+- **`A`** (`93–96`, plus `97–100` when Extra Credit = `0`): Quantum Ready — Top Standard Grade
+- **`A-`** (`90–92`): Quantum Ready (e.g., Draft Kyber / Category-1 PQC or CA chain deductions)
+- **`B+`** (`87–89`) / **`B`** (`83–86`) / **`B-`** (`80–82`): Partial Quantum Readiness (PQC with cipher or mixed-content warnings)
+- **`C+`** (`77–79`) / **`C`** (`73–76`) / **`C-`** (`70–72`): Transitional Posture
+- **`D+`** (`67–69`) / **`D`** (`63–66`) / **`D-`** (`60–62`): Classical Modern (`TLS 1.3` + `P-384+` ECDHE — Not Quantum Ready)
+- **`F`** (`< 60`, or broken cert / obsolete SSL–TLS 1.1 / plain `HTTP`): Not Quantum Ready (includes 256-bit classical `TLS 1.3`, `TLS 1.2`, and unencrypted `HTTP`)
+
+---
+
+## Installation (Load Unpacked in Chrome)
+
+1. Open Google Chrome and navigate to `chrome://extensions`.
+2. Enable **Developer mode** (toggle in the top-right corner).
+3. Click **Load unpacked** and select the **`extension/`** subdirectory (`quantum-readiness-inspector-extension/extension`).
+4. Pin **Quantum Readiness Inspector** in the Chrome toolbar.
+5. Visit sites to test:
+   - Quantum-ready sites (`A` / `A+`): `https://pq.cloudflareresearch.com`, `https://pqc.ninja`, `https://csrc.nist.gov`, `https://www.google.com`
+   - Classical-only sites (`D` / `F`): sites running TLS 1.3/1.2 with classical `X25519` or `P-256` only (e.g. `https://github.com`).
+6. Optional: Open Chrome DevTools (`Cmd+Option+I` / `F12`) and switch to the **Quantum** tab to audit all page origins live.
+
+---
+
+## Automated Builds, Self-Hosting & Chrome Web Store Publishing
+
+On every push to `main`, [`.github/workflows/publish.yaml`](.github/workflows/publish.yaml):
+1. Runs `python3 tests/run-tests.py`.
+2. Updates `extension/manifest.json` to a Chrome-valid timestamp version (`YYYY.MMDD.HHMM.SS` without leading zeros).
+3. Builds an **unsigned** `hosted/extension.zip` (and uploads it as a GitHub Actions workflow artifact) ready for the Chrome Web Store.
+4. When `EXTENSION_KEY` is configured, packs a signed `hosted/extension.crx` and updates `hosted/update.xml` for GitHub Pages / enterprise force-install auto-updates.
+
+### 1. Self-Hosted / Enterprise CRX Setup (`EXTENSION_KEY`)
+
+Generate a 2048-bit PKCS#8 private key (keep it safe and out of Git):
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -nocrypt -out key.pem
+```
+
+Add it as the `EXTENSION_KEY` repository secret (e.g. via GitHub CLI):
+
+```bash
+gh secret set EXTENSION_KEY -R jay0lee/quantum-readiness-inspector-extension < key.pem
+```
+
+Preview your derived 32-character Chrome Extension ID locally with:
+
+```bash
+./get-extension-id.sh key.pem
+```
+
+### 2. Chrome Web Store Publishing (Unsigned `.zip` via CWS API v2)
+
+1. **Initial Listing (One-Time Manual Upload):** Download `hosted/extension.zip` (or the workflow artifact) and upload it once in the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) to create the item and obtain your `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`.
+2. **Automated Updates ([`.github/workflows/publish-cws.yaml`](.github/workflows/publish-cws.yaml)):**
+   - Set `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID` in GitHub Secrets or Variables.
+   - Configure authentication using **either**:
+     - **Google Cloud Service Account / Workload Identity Federation:** `CWS_SERVICE_ACCOUNT_JSON` (or `CWS_WIF_PROVIDER` + `CWS_SERVICE_ACCOUNT`), **or**
+     - **OAuth 2.0 Refresh Token:** `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN`.
+   - Trigger **Actions → Publish to Chrome Web Store** (`upload_only` draft, `default_publish`, or `staged_publish`), or publish a GitHub Release.
+
+---
+
+## Running Automated Tests
+
+```bash
+python3 tests/run-tests.py
+```
