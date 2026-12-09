@@ -1,5 +1,7 @@
 # Quantum Readiness Inspector (Chrome Extension & CLI)
 
+[![Install from Chrome Web Store](https://img.shields.io/chrome-web-store/v/cmbdhhdilepfcndlalhjoialbfllcblg?label=Install%20from%20Chrome%20Web%20Store&logo=chromewebstore&logoColor=white&color=0b57d0)](https://chromewebstore.google.com/detail/quantum-readiness-inspect/cmbdhhdilepfcndlalhjoialbfllcblg)
+
 A Manifest V3 Chrome Extension and companion `curl` CLI script ([`quantum-grade.sh`](quantum-grade.sh)) that evaluate live TLS / QUIC handshakes and X.509 certificate chains for **Post-Quantum Cryptography (PQC) readiness**. Both tools implement the shared formal scoring contract in [`GRADING_SPEC.md`](GRADING_SPEC.md) (`v1.0`) so extension and CLI grades never drift.
 
 ---
