@@ -145,6 +145,7 @@ Preview your derived 32-character Chrome Extension ID locally with:
      - **Workload Identity Federation / Service Account:** `CWS_WIF_PROVIDER` + `CWS_SERVICE_ACCOUNT` (or `CWS_SERVICE_ACCOUNT_JSON`), **or**
      - **OAuth 2.0 Refresh Token:** `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN`.
    - Trigger **Actions → Publish to Chrome Web Store** (`upload_only` draft, `default_publish`, or `staged_publish`), or publish a GitHub Release.
+   - **Automatic Version Tags (`v<version>`):** When publishing (`default_publish`, `staged_publish`, `release`, or `upload_only` with `create_tag=always`), the workflow automatically creates and pushes an annotated Git tag `v<version>` (e.g. `v2026.1208.1329.7`) and links the diff against the previous CWS release tag in the Actions summary.
 
 ---
 

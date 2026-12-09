@@ -25,11 +25,20 @@ on:
         options:
           - signed_crx
           - unsigned_zip
+      create_tag:
+        description: "Create Git tag v<version> (auto = tag when publishing, skip on upload_only)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - always
+          - never
   release:
     types: [published]
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -75,6 +84,7 @@ jobs:
           mv "$stage_dir/manifest.tmp.json" "$stage_dir/manifest.json"
 
           ext_ver=$(jq -r '.version' "$stage_dir/manifest.json")
+          echo "ext_version=${ext_ver}" >> "$GITHUB_OUTPUT"
 
           if [ "${PACKAGE_FORMAT}" = "signed_crx" ]; then
             if [ -z "${EXTENSION_KEY}" ]; then
@@ -208,3 +218,57 @@ jobs:
             "https://chromewebstore.googleapis.com/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}:publish")
 
           echo "$pub_resp" | jq .
+
+      - name: Tag published version in Git & write compare summary
+        env:
+          EXT_VERSION: ${{ steps.build_pkg.outputs.ext_version }}
+          PUBLISH_MODE: ${{ github.event.inputs.publish_mode || 'default_publish' }}
+          CREATE_TAG: ${{ github.event.inputs.create_tag || 'auto' }}
+        run: |
+          set -euo pipefail
+
+          tag_name="v${EXT_VERSION}"
+          should_tag="false"
+          if [ "${CREATE_TAG}" = "always" ]; then
+            should_tag="true"
+          elif [ "${CREATE_TAG}" = "auto" ] && [ "${PUBLISH_MODE}" != "upload_only" ]; then
+            should_tag="true"
+          fi
+
+          git fetch --depth 1 origin "+refs/tags/v*:refs/tags/v*" || true
+          prev_tag=$(git tag -l 'v*' --sort=-version:refname | grep -Fxv "${tag_name}" | head -n 1 || true)
+
+          if [ "${should_tag}" = "true" ]; then
+            existing_sha=$(git ls-remote --tags origin "refs/tags/${tag_name}^{}" "refs/tags/${tag_name}" | tail -n 1 | awk '{print $1}')
+            if [ -n "${existing_sha}" ]; then
+              echo "Tag ${tag_name} already exists on origin (${existing_sha}); keeping existing tag."
+              tag_status="Existing (\`${tag_name}\`)"
+            else
+              git config --local user.name "GitHub Action"
+              git config --local user.email "action@github.com"
+              git tag -f -a "${tag_name}" "${GITHUB_SHA}" -m "Chrome Web Store release ${EXT_VERSION} (${PUBLISH_MODE})"
+              git push origin "refs/tags/${tag_name}"
+              echo "Created and pushed annotated Git tag ${tag_name} -> ${GITHUB_SHA}"
+              tag_status="Created (\`${tag_name}\`)"
+            fi
+            compare_target="${tag_name}"
+          else
+            echo "Skipping Git tag creation (publish_mode=${PUBLISH_MODE}, create_tag=${CREATE_TAG})."
+            tag_status="Skipped (\`publish_mode=${PUBLISH_MODE}\`, \`create_tag=${CREATE_TAG}\`)"
+            compare_target="${GITHUB_SHA}"
+          fi
+
+          {
+            echo "### Chrome Web Store Release Summary"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Extension Version** | \`${EXT_VERSION}\` |"
+            echo "| **Commit** | \`${GITHUB_SHA}\` |"
+            echo "| **Publish Mode** | \`${PUBLISH_MODE}\` |"
+            echo "| **Git Tag** | ${tag_status} |"
+            if [ -n "${prev_tag}" ]; then
+              compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/${prev_tag}...${compare_target}"
+              echo "| **Diff Since \`${prev_tag}\`** | [Compare \`${prev_tag}...${compare_target}\`](${compare_url}) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
