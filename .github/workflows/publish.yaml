@@ -47,17 +47,30 @@ jobs:
 
       - name: Update manifest version and build unsigned Chrome Web Store ZIP
         run: |
+          set -euo pipefail
+          gh_owner=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          gh_repo="${GITHUB_REPOSITORY#*/}"
+          self_hosted_update_url="https://${gh_owner}.github.io/${gh_repo}/hosted/update.xml"
+
           tmpfile=$(mktemp)
-          jq ".version = \"${extension_version}\"" extension/manifest.json > "$tmpfile"
+          jq --arg ver "${extension_version}" --arg uurl "${self_hosted_update_url}" \
+            '.version = $ver | .update_url = $uurl' extension/manifest.json > "$tmpfile"
           mv "$tmpfile" extension/manifest.json
           cat extension/manifest.json
+
+          # Strip self-hosted update_url (and any key) from the unsigned Chrome Web Store ZIP
+          cws_stage=$(mktemp -d)
+          cp -R extension/. "$cws_stage/"
+          jq 'del(.key, .update_url)' "$cws_stage/manifest.json" > "$cws_stage/manifest.tmp.json"
+          mv "$cws_stage/manifest.tmp.json" "$cws_stage/manifest.json"
 
           mkdir -vp hosted
           rm -f hosted/extension.zip
           (
-            cd extension
-            zip -r -X ../hosted/extension.zip . -x "*.DS_Store" -x "__MACOSX/*"
+            cd "$cws_stage"
+            zip -r -X "$GITHUB_WORKSPACE/hosted/extension.zip" . -x "*.DS_Store" -x "__MACOSX/*"
           )
+          rm -rf "$cws_stage"
           ls -lh hosted/extension.zip
 
       - name: Upload unsigned Chrome Web Store ZIP artifact
@@ -92,9 +105,10 @@ jobs:
           extension_id=$(bash ./get-extension-id.sh "$key_file")
           echo "Derived Chrome Extension ID: ${extension_id}"
 
+          gh_owner=$(printf '%s' "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           update_xml=$(cat update.xml.template)
           update_xml="${update_xml//EXTENSION_VERSION/${extension_version}}"
-          update_xml="${update_xml//GITHUB_OWNER/${{ github.repository_owner }}}"
+          update_xml="${update_xml//GITHUB_OWNER/${gh_owner}}"
           update_xml="${update_xml//EXTENSION_ID/${extension_id}}"
           update_xml="${update_xml//GITHUB_REPO/${GITHUB_REPOSITORY#*/}}"
 

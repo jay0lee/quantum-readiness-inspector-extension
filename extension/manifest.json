@@ -3,6 +3,7 @@
   "name": "Quantum Readiness Inspector",
   "short_name": "Quantum Ready",
   "version": "2026.1209.1455.32",
+  "update_url": "https://jay0lee.github.io/quantum-readiness-inspector-extension/hosted/update.xml",
   "description": "Rates website TLS connections for post-quantum readiness (X25519MLKEM768, TLS 1.3, cipher & X.509 analysis) with Extra Credit.",
   "minimum_chrome_version": "116",
   "permissions": [

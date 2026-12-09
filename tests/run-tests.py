@@ -159,6 +159,10 @@ def check_manifest_and_assets():
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     assert_true(manifest["manifest_version"] == 3, "manifest_version must be 3")
+    assert_true(
+        bool(re.fullmatch(r"https://[a-z0-9-]+\.github\.io/[^/]+/hosted/update\.xml", manifest.get("update_url", ""))),
+        f"manifest.json must include valid GitHub Pages self-hosted update_url, got: {manifest.get('update_url')}",
+    )
     assert_true("debugger" in manifest["permissions"], "debugger permission required")
     assert_true("tabs" in manifest["permissions"], "tabs permission required")
     assert_true("storage" in manifest["permissions"], "storage permission required")
