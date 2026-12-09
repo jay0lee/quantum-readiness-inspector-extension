@@ -1,6 +1,14 @@
 import { parseCertificateChain, decodeTlsSignatureScheme, lookupKnownIssuerCa } from "./x509.js";
 
 /**
+ * Formal Scoring Contract:
+ * Implements Quantum Readiness Grading Specification v1.0 (`GRADING_SPEC.md`).
+ * Keep all point allocations, deductions, Extra Credit gates, and grade cutoffs
+ * synchronized with `GRADING_SPEC.md` and `quantum-grade.sh`.
+ */
+export const GRADING_SPEC_VERSION = "1.0";
+
+/**
  * Authoritative Source-of-Truth Cryptography Standards & Deployment Guides.
  */
 export const STANDARDS_LINKS = {
@@ -346,7 +354,13 @@ export function analyzeProtocol(protocol = "") {
   const raw = (protocol || "").trim();
   const upper = raw.toUpperCase();
 
-  if (upper.includes("TLS 1.3") || upper === "TLS1.3" || upper.includes("QUIC") || upper.includes("HTTP/3")) {
+  if (
+    upper.includes("TLS 1.3") ||
+    upper.includes("TLSV1.3") ||
+    upper === "TLS1.3" ||
+    upper.includes("QUIC") ||
+    upper.includes("HTTP/3")
+  ) {
     const isQuic = upper.includes("QUIC") || upper.includes("HTTP/3");
     return {
       displayName: isQuic ? "QUIC (TLS 1.3 / HTTP/3)" : "TLS 1.3",
@@ -364,7 +378,7 @@ export function analyzeProtocol(protocol = "") {
     };
   }
 
-  if (upper.includes("TLS 1.2") || upper === "TLS1.2") {
+  if (upper.includes("TLS 1.2") || upper.includes("TLSV1.2") || upper === "TLS1.2") {
     return {
       displayName: "TLS 1.2",
       rawProtocol: raw,
@@ -377,7 +391,13 @@ export function analyzeProtocol(protocol = "") {
     };
   }
 
-  if (upper.includes("TLS 1.1") || upper.includes("TLS 1.0") || upper.includes("SSL")) {
+  if (
+    upper.includes("TLS 1.1") ||
+    upper.includes("TLSV1.1") ||
+    upper.includes("TLS 1.0") ||
+    upper.includes("TLSV1.0") ||
+    upper.includes("SSL")
+  ) {
     return {
       displayName: raw || "Obsolete SSL/TLS",
       rawProtocol: raw,
@@ -454,11 +474,18 @@ export function analyzeCipher(cipher = "", mac = "") {
   const is256 = isChaCha20 || upper.includes("256");
   const is128 = !is256 && upper.includes("128");
   const keyBits = is256 ? 256 : is128 ? 128 : 128;
+  const isExplicitCbc =
+    upper.includes("CBC") ||
+    (!upper.includes("GCM") &&
+      !upper.includes("CCM") &&
+      !upper.includes("POLY1305") &&
+      /[-_]SHA(1|256|384)?$/.test(upper));
   const isAead =
-    upper.includes("GCM") ||
-    upper.includes("POLY1305") ||
-    upper.includes("CCM") ||
-    (!rawMac && (upper.startsWith("TLS_") || upper.includes("AES_")));
+    !isExplicitCbc &&
+    (upper.includes("GCM") ||
+      upper.includes("POLY1305") ||
+      upper.includes("CCM") ||
+      (!rawMac && (upper.startsWith("TLS_AES_") || upper.startsWith("TLS_CHACHA20"))));
 
   const cipherSpecLink = isChaCha20 ? STANDARDS_LINKS.RFC_8439 : STANDARDS_LINKS.NIST_SP_800_38D;
 
@@ -1021,7 +1048,8 @@ export function evaluateConnection(input = {}) {
     baseScore = 63;
   }
 
-  const extraCreditEligible = kex.quantumReady && !cert.isBrokenSecurity && !proto.isObsolete;
+  const extraCreditEligible =
+    kex.quantumReady && !cert.isBrokenSecurity && !proto.isObsolete && cipher.points > 0;
   const extraCredit = buildExtraCreditItems({
     kex,
     cipher,

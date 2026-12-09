@@ -1,6 +1,6 @@
-# Quantum Readiness Inspector (Chrome Extension)
+# Quantum Readiness Inspector (Chrome Extension & CLI)
 
-A Manifest V3 Chrome Extension that inspects live Chrome DevTools Protocol (`Security` & `Network` domains) and DevTools Network HAR telemetry to grade the **Post-Quantum Cryptography (PQC) readiness** of the active tab and all subresource origins loaded by a website.
+A Manifest V3 Chrome Extension and companion `curl` CLI script ([`quantum-grade.sh`](quantum-grade.sh)) that evaluate live TLS / QUIC handshakes and X.509 certificate chains for **Post-Quantum Cryptography (PQC) readiness**. Both tools implement the shared formal scoring contract in [`GRADING_SPEC.md`](GRADING_SPEC.md) (`v1.0`) so extension and CLI grades never drift.
 
 ---
 
@@ -21,14 +21,16 @@ A Manifest V3 Chrome Extension that inspects live Chrome DevTools Protocol (`Sec
 
 ## Quantum Readiness Grading & Extra Credit Rubric
 
+Full mathematical point rules, deduction precedents, Extra Credit eligibility gates, and ClientHello parity profiles are formalized in [`GRADING_SPEC.md`](GRADING_SPEC.md).
+
 ### Base Score (`0 – 100` points)
 
 | Component | Max Points | Scoring Rules |
 | :--- | :---: | :--- |
-| **1. Key Exchange (KEM)** | **55** | **55**: Standardized FIPS 203 / RFC 10024 PQC (`X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`)<br>**48**: Pre-standard draft PQC (`X25519Kyber768Draft00`, `CECPQ2`) or Category-1 `ML-KEM-512`<br>**18**: Stronger classical ephemeral (`P-384`, `P-521`, `X448`, `FFDHE-3072+`) — *Caps overall grade at **C***<br>**14**: 256-bit / 2048-bit classical ephemeral (`P-256`, `X25519`, `FFDHE-2048`) — *Shrinking quantum qubit margins & exposed to Harvest-Now-Decrypt-Later; caps overall grade at **C***<br>**0**: Static RSA / obsolete / unencrypted |
-| **2. Transport Protocol** | **20** | **20**: `TLS 1.3` or `QUIC` (`HTTP/3` over TLS 1.3)<br>**10**: `TLS 1.2`<br>**0**: `TLS 1.1` / `1.0` / `SSL` / Plain `HTTP` |
-| **3. Symmetric Cipher** | **15** | **15**: Modern AEAD (`AES_256_GCM`, `CHACHA20_POLY1305`, `AES_128_GCM`, `AES_CCM`)<br>**5**: Legacy CBC mode<br>**0**: Broken (`3DES`, `RC4`, `NULL`) |
-| **4. Certificate & Key Margin** | **10** | **10**: Valid trusted PQC/MTC certificate OR stronger interim classical key (`ECDSA P-384`/`P-521`, `Ed448`, `RSA-3072+`/`4096`)<br>**8**: Valid trusted transitional classical key (`RSA-2048`, `EC-256` / `P-256`, `Ed25519`) — *Safe against real-time forgery today, but industry & CNSA 2.0 guidance recommend moving to `P-384+` / `RSA-3072+` and PQC*<br>**5**: Minor passive mixed-content warning<br>**0**: Expired, untrusted, SHA-1 signature, RSA `< 2048`, or active mixed content |
+| **1. Key Exchange (KEM)** | **55** | **55**: Standardized FIPS 203 / RFC 10024 PQC (`X25519MLKEM768`, `SecP256r1MLKEM768`, `MLKEM768`, `SecP384r1MLKEM1024`, `MLKEM1024`)<br>**52**: Alternative PQC KEM (`FrodoKEM`, `BIKE`, `HQC`, `NTRU`)<br>**48**: Pre-standard draft PQC (`X25519Kyber768Draft00`, `CECPQ2`) or Category-1 `ML-KEM-512`<br>**18**: Stronger classical ephemeral (`P-384`, `P-521`, `X448`, `FFDHE-3072+`) — *Classical base score capped at `63` (`D`)*<br>**14**: 256-bit / 2048-bit classical ephemeral (`P-256`, `X25519`, `FFDHE-2048`) — *Shrinking quantum margins & exposed to Harvest-Now-Decrypt-Later*<br>**10**: Broken `SIKE`<br>**0**: Static RSA / non-ephemeral / unencrypted |
+| **2. Transport Protocol** | **20** | **20**: `TLS 1.3` or `QUIC` (`HTTP/3` over TLS 1.3)<br>**10**: `TLS 1.2`<br>**0**: `TLS 1.1` / `1.0` / `SSL` / Plain `HTTP` *(Hard `F` override)* |
+| **3. Symmetric Cipher** | **15** | **15**: Modern AEAD (`AES_256_GCM`, `CHACHA20_POLY1305`, `AES_128_GCM`, `AES_CCM`)<br>**5**: Legacy CBC mode<br>**0**: Broken (`3DES`, `DES`, `RC4`, `NULL`, `EXPORT`, `MD5` MAC) |
+| **4. Certificate & CA Chain** | **10** | **10**: Valid PQC / Merkle Tree Certificate (`ML-DSA`, `SLH-DSA`, `FN-DSA`, Composite, IETF `MTC`) OR classical `P-384+` / `RSA-3072+` leaf & CA chain<br>**Deductions from `10` (min floor `2`)**: `-2` transitional leaf (`RSA-2048`, `P-256`, `Ed25519`); `-4` `ECDSA P-256` CA in chain *(Chrome 164 distrusts public `P-256` CAs on March 15, 2027)* **or** `-1` `RSA-2048` CA in chain; `-1` unverified raw leaf modulus<br>**5**: Passive mixed-content warning<br>**0**: Untrusted, expired, `SHA-1`/`MD5` signature in chain, `RSA < 2048`, `ECC < 224`, or active mixed content *(Hard `F` override)* |
 
 ### Extra Credit (`+0` to `+25` Bonus Points above Base Score, Unlocking `A+`)
 
@@ -60,6 +62,35 @@ A website with **`TLS 1.3` + `X25519MLKEM768` + `AES_128_GCM` + strong `P-384` /
    - Quantum-ready sites (`A` / `A+`): `https://pq.cloudflareresearch.com`, `https://pqc.ninja`, `https://csrc.nist.gov`, `https://www.google.com`
    - Classical-only sites (`D` / `F`): sites running TLS 1.3/1.2 with classical `X25519` or `P-256` only (e.g. `https://github.com`).
 6. Optional: Open Chrome DevTools (`Cmd+Option+I` / `F12`) and switch to the **Quantum** tab to audit all page origins live.
+
+---
+
+## Command-Line Grader (`quantum-grade.sh`)
+
+[`quantum-grade.sh`](quantum-grade.sh) grades any URL from the terminal using `curl` + `openssl` according to [`GRADING_SPEC.md`](GRADING_SPEC.md), outputting a clean, plain-ASCII line-by-line grading report (no ANSI color codes or emojis).
+
+### Prerequisite: Post-Quantum-Ready `curl`
+
+Stock macOS `/usr/bin/curl` links against `LibreSSL`, which lacks NIST FIPS 203 `ML-KEM`. `quantum-grade.sh` checks the TLS backend on startup and fails immediately with installation instructions if `curl` is not PQC-capable.
+
+On macOS, install Homebrew's OpenSSL-backed `curl` (`quantum-grade.sh` automatically detects Homebrew's keg-only binary at `/opt/homebrew/opt/curl/bin/curl` or `/usr/local/opt/curl/bin/curl`):
+
+```bash
+brew install curl
+```
+
+### Usage
+
+```bash
+# Plain-text line-by-line grading report (Chrome default ClientHello profile)
+./quantum-grade.sh https://pq.cloudflareresearch.com/
+
+# Actively probe whether the server supports NIST Category 5 ML-KEM-1024
+./quantum-grade.sh --probe-cat5 https://www.google.com/
+
+# Machine-readable JSON output matching the Chrome Extension schema
+./quantum-grade.sh --json https://csrc.nist.gov/
+```
 
 ---
 

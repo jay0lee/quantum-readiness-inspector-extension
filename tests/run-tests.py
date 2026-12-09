@@ -100,7 +100,7 @@ def build_synthetic_pqc_x509_der_b64(oid_str: str, pubkey_size: int = 1952) -> s
     issuer = der_tlv(0x30, b"")
     validity = der_tlv(
         0x30,
-        der_tlv(0x17, b"260101000000Z") + der_tlv(0x17, b"270101000000Z"),
+        der_tlv(0x17, b"260101000000Z") + der_tlv(0x17, b"350101000000Z"),
     )
     subject = der_tlv(0x30, b"")
     spki = der_tlv(
@@ -977,7 +977,316 @@ let errorOutcome = null;
     print("   ✓ MV3 Service Worker CDP attach/detach, Deep Origins Scan, and DevTools HAR bridge verified!")
 
 
+def der_b64_to_pem(b64_str: str) -> str:
+    lines = [b64_str[i : i + 64] for i in range(0, len(b64_str), 64)]
+    return "-----BEGIN CERTIFICATE-----\n" + "\n".join(lines) + "\n-----END CERTIFICATE-----\n"
+
+
+def run_cli_parity_tests():
+    print("5. Verifying GRADING_SPEC.md & quantum-grade.sh CLI parity (no ANSI/emoji, fail-fast PQC check, 1:1 scores)...")
+    spec_path = ROOT / "GRADING_SPEC.md"
+    cli_path = ROOT / "quantum-grade.sh"
+    assert_true(spec_path.is_file(), "GRADING_SPEC.md must exist at repo root")
+    assert_true(cli_path.is_file() and os.access(cli_path, os.X_OK), "quantum-grade.sh must exist and be executable")
+
+    spec_txt = spec_path.read_text(encoding="utf-8")
+    for required_heading in [
+        "Quantum Readiness Grading Specification (`v1.0`)",
+        "2.1 Pillar 1",
+        "2.2 Pillar 2",
+        "2.3 Pillar 3",
+        "2.4 Pillar 4",
+        "3. Extra Credit Rules",
+        "4. Letter Grade & Verdict Mapping",
+    ]:
+        assert_true(required_heading in spec_txt, f"GRADING_SPEC.md missing section: {required_heading}")
+
+    def assert_strict_plain_ascii(text: str, label: str):
+        assert_true("\x1b" not in text, f"{label}: must not contain ANSI escape codes")
+        non_ascii = [ch for ch in text if ord(ch) >= 128]
+        assert_true(len(non_ascii) == 0, f"{label}: must be pure 7-bit ASCII (no emojis/non-ASCII), found {non_ascii[:5]}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # --- A. Non-PQC curl preflight fail-fast tests (LibreSSL & OpenSSL 3.0) ---
+        for bad_name, ver_str in [
+            ("curl_libressl.sh", "curl 8.7.1 (x86_64-apple-darwin) libcurl/8.7.1 (SecureTransport) LibreSSL/3.3.6"),
+            ("curl_ossl30.sh", "curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3"),
+        ]:
+            bad_curl = Path(tmp) / bad_name
+            bad_curl.write_text(f'#!/usr/bin/env bash\nif [ "$1" = "--version" ]; then echo "{ver_str}"; exit 0; fi\nexit 1\n')
+            bad_curl.chmod(0o755)
+            res = subprocess.run(
+                ["bash", str(cli_path), "--curl", str(bad_curl), "https://example.com/"],
+                capture_output=True,
+                text=True,
+            )
+            assert_true(res.returncode == 2, f"{bad_name}: expected exit code 2, got {res.returncode}")
+            assert_true("Post-quantum-ready curl client required" in res.stderr, f"{bad_name}: expected graceful PQC error")
+            assert_strict_plain_ascii(res.stdout + res.stderr, f"{bad_name} error output")
+
+        # Runtime exit-code 59 guard (curl claims OpenSSL 3.5+ in --version, but rejects --curves X25519MLKEM768)
+        rc59_curl = Path(tmp) / "curl_rc59.sh"
+        rc59_curl.write_text(
+            '#!/usr/bin/env bash\n'
+            'if [ "$1" = "--version" ]; then echo "curl 8.12.0 libcurl/8.12.0 OpenSSL/3.5.0"; exit 0; fi\n'
+            'echo "* failed setting curves list: X25519MLKEM768" >&2\n'
+            'exit 59\n'
+        )
+        rc59_curl.chmod(0o755)
+        res59 = subprocess.run(
+            ["bash", str(cli_path), "--curl", str(rc59_curl), "https://example.com/"],
+            capture_output=True,
+            text=True,
+        )
+        assert_true(res59.returncode == 2, f"rc59 guard: expected exit code 2, got {res59.returncode}")
+        assert_strict_plain_ascii(res59.stdout + res59.stderr, "rc59 error output")
+
+        # --- B. 1:1 Cross-Implementation Parity Matrix (Extension JS vs. quantum-grade.sh) ---
+        certs_b64 = {
+            "rsa2048": generate_openssl_cert_b64(["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"], "-sha256"),
+            "rsa4096": generate_openssl_cert_b64(["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096"], "-sha384"),
+            "p256": generate_openssl_cert_b64(["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"], "-sha256"),
+            "p384": generate_openssl_cert_b64(["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-384"], "-sha384"),
+            "sha1": generate_openssl_cert_b64(["-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048"], "-sha1"),
+            "mldsa65": build_synthetic_pqc_x509_der_b64("2.16.840.1.101.3.4.3.18", 1952),
+            "mtc": build_synthetic_pqc_x509_der_b64("1.3.6.1.5.5.7.6.67", 65),
+        }
+
+        vectors = [
+            {
+                "name": "Full CNSA 2.0 + ML-DSA-65 (125/100 A+)",
+                "url": "https://cnsa2.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "SecP384r1MLKEM1024", "group_curl": "SecP384r1MLKEM1024",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["mldsa65", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "QUIC Hybrid Cat-3 + AES-256 + Strong P-384 chain (105/100 A+)",
+                "url": "https://quic-strong.example/",
+                "proto_js": "QUIC", "proto_curl": "TLSv1.3", "http_ver": "3",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["p384", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "Hybrid Cat-3 + AES-128 + Strong chain -> 100/100 Grade A (0 EC cannot unlock A+)",
+                "url": "https://std-grade-a.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["p384", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "Hybrid Cat-3 + AES-256 + P-256 leaf & P-256 CA (99/100 A+ with P-256 CA warning)",
+                "url": "https://p256ca-ec.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["p256", "p256"], "verify_ok": True,
+            },
+            {
+                "name": "Hybrid Cat-3 + AES-128 + P-256 leaf & P-256 CA (94/100 A with P-256 CA warning)",
+                "url": "https://p256ca-noec.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["p256", "p256"], "verify_ok": True,
+            },
+            {
+                "name": "Hybrid Cat-3 + AES-128 + RSA-4096 leaf & RSA-2048 CA (99/100 A)",
+                "url": "https://rsa4096-rsa2048ca.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["rsa4096", "rsa2048"], "verify_ok": True,
+            },
+            {
+                "name": "Merkle Tree Certificate + Hybrid Cat-3 + AES-128 (110/100 A+)",
+                "url": "https://mtc.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["mtc", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "Draft Kyber + P-256 leaf & P-384 CA (91/100 A-)",
+                "url": "https://kyber-draft.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519Kyber768Draft00", "group_curl": "X25519Kyber768Draft00",
+                "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["p256", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "Strongest Classical P-384 TLS 1.3 (63/100 D, +0 EC)",
+                "url": "https://classical-p384.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "P-384", "group_curl": "secp384r1",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["p384", "p384"], "verify_ok": True,
+            },
+            {
+                "name": "Classical X25519 TLS 1.3 + P-256 leaf & RSA-2048 CA (56/100 F)",
+                "url": "https://classical-x25519.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519", "group_curl": "X25519",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["p256", "rsa2048"], "verify_ok": True,
+            },
+            {
+                "name": "Legacy TLS 1.2 Static RSA + AES-128-CBC (22/100 F)",
+                "url": "https://legacy-static-rsa-cbc.example/",
+                "proto_js": "TLS 1.2", "proto_curl": "TLSv1.2", "http_ver": "1.1",
+                "kex_js": "RSA", "group_js": "", "group_curl": "[blank]",
+                "cipher_js": "AES_128_CBC", "mac_js": "HMAC-SHA1", "cipher_curl": "AES128-SHA",
+                "chain": ["rsa2048", "rsa2048"], "verify_ok": True,
+            },
+            {
+                "name": "Broken SHA-1 Certificate Signature Override (Grade F)",
+                "url": "https://sha1-broken.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
+                "chain": ["sha1", "rsa2048"], "verify_ok": True,
+            },
+        ]
+
+        # Evaluate all vectors in JS extension grader first
+        js_bundle = "\n\n".join([
+            strip_esm_syntax((EXT_DIR / "src/shared/x509.js").read_text(encoding="utf-8")),
+            strip_esm_syntax((EXT_DIR / "src/shared/badge.js").read_text(encoding="utf-8")),
+            strip_esm_syntax((EXT_DIR / "src/shared/grader.js").read_text(encoding="utf-8")),
+        ])
+        now_sec = int(__import__("time").time())
+        js_inputs = []
+        for v in vectors:
+            js_inputs.append({
+                "url": v["url"],
+                "securityState": "secure" if v["verify_ok"] else "insecure",
+                "certificateSecurityState": {
+                    "protocol": v["proto_js"],
+                    "keyExchange": v["kex_js"],
+                    "keyExchangeGroup": v["group_js"],
+                    "cipher": v["cipher_js"],
+                    "mac": v["mac_js"],
+                    "certificate": [certs_b64[k] for k in v["chain"]],
+                    "validFrom": now_sec - 3600,
+                    "validTo": now_sec + 86400 * 30,
+                },
+            })
+        # Also include special URLs (cleartext HTTP, chrome://, Chrome Web Store)
+        special_urls = [
+            "http://neverssl.example/",
+            "chrome://extensions",
+            "https://chrome.google.com/webstore/devconsole/abc",
+        ]
+        for su in special_urls:
+            js_inputs.append({"url": su})
+
+        js_eval_script = (
+            js_bundle
+            + f"\nconst INPS = {json.dumps(js_inputs)};\n"
+            + "JSON.stringify(INPS.map(x => evaluateConnection(x)));\n"
+        )
+        raw_js_out = eval_js(js_eval_script)
+        js_reports = json.loads(raw_js_out)
+
+        # Build fixture-driven mock PQC curl binary for quantum-grade.sh
+        fixture_map = {}
+        for v in vectors:
+            fixture_map[v["url"]] = {
+                "proto": v["proto_curl"],
+                "cipher": v["cipher_curl"],
+                "group": v["group_curl"],
+                "http_ver": v["http_ver"],
+                "verify_ok": v["verify_ok"],
+                "pems": "\n".join(der_b64_to_pem(certs_b64[k]) for k in v["chain"]),
+            }
+        fixture_json_path = Path(tmp) / "fixtures.json"
+        fixture_json_path.write_text(json.dumps(fixture_map), encoding="utf-8")
+
+        mock_curl = Path(tmp) / "mock_pqc_curl.py"
+        mock_curl.write_text(
+            f"#!/usr/bin/env python3\n"
+            f"import json, sys\n"
+            f"args = sys.argv[1:]\n"
+            f"if '--version' in args:\n"
+            f"    print('curl 8.23.0 (x86_64) libcurl/8.23.0 OpenSSL/4.1.0 zlib/1.3 nghttp2/1.69.0 ngtcp2/1.20.0')\n"
+            f"    sys.exit(0)\n"
+            f"fixtures = json.load(open({json.dumps(str(fixture_json_path))}))\n"
+            f"url = args[-1]\n"
+            f"wfmt = args[args.index('-w') + 1] if '-w' in args else ''\n"
+            f"fx = fixtures[url]\n"
+            f"if not fx['verify_ok'] and '-k' not in args:\n"
+            f"    sys.stderr.write('* SSL certificate problem: certificate verify failed\\n')\n"
+            f"    sys.exit(60)\n"
+            f"sys.stderr.write(f'* SSL connection using {{fx[\"proto\"]}} / {{fx[\"cipher\"]}} / {{fx[\"group\"]}} / id-ecPublicKey\\n')\n"
+            f"out = (wfmt.replace('%{{certs}}', fx['pems'])\n"
+            f"           .replace('%{{url_effective}}', url)\n"
+            f"           .replace('%{{scheme}}', 'HTTPS')\n"
+            f"           .replace('%{{http_version}}', fx['http_ver'])\n"
+            f"           .replace('%{{ssl_verify_result}}', '0' if fx['verify_ok'] else '1'))\n"
+            f"sys.stdout.write(out)\n",
+            encoding="utf-8",
+        )
+        mock_curl.chmod(0o755)
+
+        all_cases = [(v["name"], v["url"]) for v in vectors] + [(f"Special URL {u}", u) for u in special_urls]
+        for idx, (label, url) in enumerate(all_cases):
+            exp = js_reports[idx]
+
+            # 1) Plain-text report check (strictly 7-bit ASCII, no ANSI, no emoji, contains grade & score)
+            txt_res = subprocess.run(
+                ["bash", str(cli_path), "--curl", str(mock_curl), url],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            assert_strict_plain_ascii(txt_res.stdout, f"{label} CLI text")
+            assert_true(f"Letter Grade:        {exp['grade']}" in txt_res.stdout, f"{label}: text grade mismatch")
+
+            # 2) Machine-readable --json parity check against extension evaluateConnection()
+            json_res = subprocess.run(
+                ["bash", str(cli_path), "--curl", str(mock_curl), "--json", url],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            cli_rep = json.loads(json_res.stdout)
+
+            assert_true(cli_rep["grade"] == exp["grade"], f"{label}: grade {cli_rep['grade']} != {exp['grade']}")
+            assert_true(cli_rep["baseScore"] == exp["baseScore"], f"{label}: baseScore {cli_rep['baseScore']} != {exp['baseScore']}")
+            assert_true(
+                cli_rep["extraCreditPoints"] == exp["extraCreditPoints"],
+                f"{label}: extraCreditPoints {cli_rep['extraCreditPoints']} != {exp['extraCreditPoints']}",
+            )
+            assert_true(cli_rep["totalScore"] == exp["totalScore"], f"{label}: totalScore {cli_rep['totalScore']} != {exp['totalScore']}")
+            assert_true(
+                cli_rep["quantumReady"] == exp["quantumReady"],
+                f"{label}: quantumReady {cli_rep['quantumReady']} != {exp['quantumReady']}",
+            )
+            assert_true(
+                cli_rep["notApplicable"] == exp["notApplicable"],
+                f"{label}: notApplicable {cli_rep['notApplicable']} != {exp['notApplicable']}",
+            )
+
+            norm_js_verdict = exp["verdict"].replace("\u2014", "--")
+            assert_true(
+                cli_rep["verdict"] == norm_js_verdict,
+                f"{label}: verdict '{cli_rep['verdict']}' != '{norm_js_verdict}'",
+            )
+
+            if not exp["notApplicable"]:
+                for comp_key in ["keyExchange", "protocol", "cipher", "certificate"]:
+                    c_pts = cli_rep["components"][comp_key]["points"]
+                    j_pts = exp["components"][comp_key]["points"]
+                    assert_true(c_pts == j_pts, f"{label} [{comp_key}]: CLI {c_pts} != JS {j_pts}")
+
+    print("   ✓ GRADING_SPEC.md & quantum-grade.sh verified across 15 parity vectors (zero drift, pure ASCII)!")
+
+
 if __name__ == "__main__":
     check_manifest_and_assets()
     run_js_engine_tests()
+    run_cli_parity_tests()
     print("\n✅ ALL VERIFICATION CHECKS PASSED!")
