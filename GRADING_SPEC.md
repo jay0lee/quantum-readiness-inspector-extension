@@ -76,7 +76,7 @@ Normalize the concatenated key-exchange group and algorithm string by uppercasin
 
 ### 2.3 Pillar 3 — Symmetric Cipher (`0` to `15` points)
 
-Note: Hash suffixes in TLS 1.3 / 1.2 cipher suite names (such as `_SHA256` in `TLS_AES_128_GCM_SHA256` or `_SHA384` in `TLS_AES_256_GCM_SHA384`) identify the HKDF/PRF hash function and have **no relation** to elliptic-curve `P-256`.
+Note: Hash suffixes in TLS 1.3 / 1.2 cipher suite names (such as `_SHA256` in `TLS_AES_128_GCM_SHA256` or `-SHA256` in `ECDHE-RSA-AES128-GCM-SHA256`) identify the HKDF/PRF hash function and have **no relation** to either elliptic-curve `P-256` or symmetric cipher key length. Implementations **must strip trailing `[-_]SHA(1|224|256|384|512)$` before inspecting the bulk cipher name for `128` vs. `256`** so `TLS_AES_128_GCM_SHA256` is classified as a **128-bit** cipher (`+0` Extra Credit), never a 256-bit cipher.
 
 | Precedence | Negotiated Cipher & MAC | `isAead` | `is256BitStrong` | Effective Grover Strength | Points |
 | :---: | :--- | :---: | :---: | :---: | :---: |

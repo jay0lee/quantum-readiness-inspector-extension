@@ -1060,6 +1060,7 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "SecP384r1MLKEM1024", "group_curl": "SecP384r1MLKEM1024",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["mldsa65", "p384"], "verify_ok": True,
+                "expected_base": 100, "expected_ec": 25, "expected_total": 125, "expected_grade": "A+",
             },
             {
                 "name": "QUIC Hybrid Cat-3 + AES-256 + Strong P-384 chain (105/100 A+)",
@@ -1068,14 +1069,16 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["p384", "p384"], "verify_ok": True,
+                "expected_base": 100, "expected_ec": 5, "expected_total": 105, "expected_grade": "A+",
             },
             {
-                "name": "Hybrid Cat-3 + AES-128 + Strong chain -> 100/100 Grade A (0 EC cannot unlock A+)",
+                "name": "Hybrid Cat-3 + AES-128 (TLS_AES_128_GCM_SHA256) + Strong chain -> 100/100 Grade A (0 EC)",
                 "url": "https://std-grade-a.example/",
                 "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
                 "chain": ["p384", "p384"], "verify_ok": True,
+                "expected_base": 100, "expected_ec": 0, "expected_total": 100, "expected_grade": "A",
             },
             {
                 "name": "Hybrid Cat-3 + AES-256 + P-256 leaf & P-256 CA (99/100 A+ with P-256 CA warning)",
@@ -1084,6 +1087,7 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["p256", "p256"], "verify_ok": True,
+                "expected_base": 94, "expected_ec": 5, "expected_total": 99, "expected_grade": "A+",
             },
             {
                 "name": "Hybrid Cat-3 + AES-128 + P-256 leaf & P-256 CA (94/100 A with P-256 CA warning)",
@@ -1092,30 +1096,34 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
                 "chain": ["p256", "p256"], "verify_ok": True,
+                "expected_base": 94, "expected_ec": 0, "expected_total": 94, "expected_grade": "A",
             },
             {
-                "name": "Hybrid Cat-3 + AES-128 + RSA-4096 leaf & RSA-2048 CA (99/100 A)",
+                "name": "Hybrid Cat-3 + AES-128 + RSA-4096 leaf & RSA-2048 CA (99/100 A, 0 EC)",
                 "url": "https://rsa4096-rsa2048ca.example/",
                 "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
                 "chain": ["rsa4096", "rsa2048"], "verify_ok": True,
+                "expected_base": 99, "expected_ec": 0, "expected_total": 99, "expected_grade": "A",
             },
             {
-                "name": "Merkle Tree Certificate + Hybrid Cat-3 + AES-128 (110/100 A+)",
+                "name": "Merkle Tree Certificate + Hybrid Cat-3 + AES-128 (110/100 A+, +10 MTC EC only)",
                 "url": "https://mtc.example/",
                 "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
                 "chain": ["mtc", "p384"], "verify_ok": True,
+                "expected_base": 100, "expected_ec": 10, "expected_total": 110, "expected_grade": "A+",
             },
             {
-                "name": "Draft Kyber + P-256 leaf & P-384 CA (91/100 A-)",
+                "name": "Draft Kyber + AES-128 + P-256 leaf & P-384 CA (91/100 A-)",
                 "url": "https://kyber-draft.example/",
                 "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
                 "kex_js": "", "group_js": "X25519Kyber768Draft00", "group_curl": "X25519Kyber768Draft00",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
                 "chain": ["p256", "p384"], "verify_ok": True,
+                "expected_base": 91, "expected_ec": 0, "expected_total": 91, "expected_grade": "A-",
             },
             {
                 "name": "Strongest Classical P-384 TLS 1.3 (63/100 D, +0 EC)",
@@ -1124,6 +1132,7 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "P-384", "group_curl": "secp384r1",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["p384", "p384"], "verify_ok": True,
+                "expected_base": 63, "expected_ec": 0, "expected_total": 63, "expected_grade": "D",
             },
             {
                 "name": "Classical X25519 TLS 1.3 + P-256 leaf & RSA-2048 CA (56/100 F)",
@@ -1132,6 +1141,7 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "X25519", "group_curl": "X25519",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["p256", "rsa2048"], "verify_ok": True,
+                "expected_base": 56, "expected_ec": 0, "expected_total": 56, "expected_grade": "F",
             },
             {
                 "name": "Legacy TLS 1.2 Static RSA + AES-128-CBC (22/100 F)",
@@ -1140,6 +1150,7 @@ def run_cli_parity_tests():
                 "kex_js": "RSA", "group_js": "", "group_curl": "[blank]",
                 "cipher_js": "AES_128_CBC", "mac_js": "HMAC-SHA1", "cipher_curl": "AES128-SHA",
                 "chain": ["rsa2048", "rsa2048"], "verify_ok": True,
+                "expected_base": 22, "expected_ec": 0, "expected_total": 22, "expected_grade": "F",
             },
             {
                 "name": "Broken SHA-1 Certificate Signature Override (Grade F)",
@@ -1148,6 +1159,7 @@ def run_cli_parity_tests():
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_256_GCM_SHA384", "mac_js": "", "cipher_curl": "TLS_AES_256_GCM_SHA384",
                 "chain": ["sha1", "rsa2048"], "verify_ok": True,
+                "expected_base": 90, "expected_ec": 0, "expected_total": 90, "expected_grade": "F",
             },
         ]
 
@@ -1231,9 +1243,27 @@ def run_cli_parity_tests():
         )
         mock_curl.chmod(0o755)
 
-        all_cases = [(v["name"], v["url"]) for v in vectors] + [(f"Special URL {u}", u) for u in special_urls]
-        for idx, (label, url) in enumerate(all_cases):
+        all_cases = [(v["name"], v["url"], v) for v in vectors] + [(f"Special URL {u}", u, None) for u in special_urls]
+        for idx, (label, url, vec_spec) in enumerate(all_cases):
             exp = js_reports[idx]
+
+            if vec_spec is not None:
+                assert_true(
+                    exp["baseScore"] == vec_spec["expected_base"],
+                    f"{label}: spec base {vec_spec['expected_base']} != JS {exp['baseScore']}",
+                )
+                assert_true(
+                    exp["extraCreditPoints"] == vec_spec["expected_ec"],
+                    f"{label}: spec EC {vec_spec['expected_ec']} != JS {exp['extraCreditPoints']}",
+                )
+                assert_true(
+                    exp["totalScore"] == vec_spec["expected_total"],
+                    f"{label}: spec total {vec_spec['expected_total']} != JS {exp['totalScore']}",
+                )
+                assert_true(
+                    exp["grade"] == vec_spec["expected_grade"],
+                    f"{label}: spec grade {vec_spec['expected_grade']} != JS {exp['grade']}",
+                )
 
             # 1) Plain-text report check (strictly 7-bit ASCII, no ANSI, no emoji, contains grade & score)
             txt_res = subprocess.run(

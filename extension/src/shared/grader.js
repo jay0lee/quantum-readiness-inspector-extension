@@ -470,9 +470,13 @@ export function analyzeCipher(cipher = "", mac = "") {
     };
   }
 
-  const isChaCha20 = upper.includes("CHACHA20");
-  const is256 = isChaCha20 || upper.includes("256");
-  const is128 = !is256 && upper.includes("128");
+  // Strip trailing PRF/HKDF/MAC hash suffix (e.g. `_SHA256` in `TLS_AES_128_GCM_SHA256`
+  // or `-SHA256` in `ECDHE-RSA-AES128-GCM-SHA256`) BEFORE checking bulk key bit size so
+  // `SHA256` is never misclassified as a 256-bit symmetric cipher!
+  const cipherWithoutHash = upper.replace(/[-_]SHA(1|224|256|384|512)$/, "");
+  const isChaCha20 = cipherWithoutHash.includes("CHACHA20");
+  const is256 = isChaCha20 || cipherWithoutHash.includes("256");
+  const is128 = !is256 && cipherWithoutHash.includes("128");
   const keyBits = is256 ? 256 : is128 ? 128 : 128;
   const isExplicitCbc =
     upper.includes("CBC") ||

@@ -664,10 +664,15 @@ grade_cipher() {
     return 0
   fi
 
-  local is_chacha=0
-  if printf '%s' "$upper" | grep -q 'CHACHA20'; then is_chacha=1; fi
+  # Strip trailing PRF/HKDF/MAC hash suffix (e.g. _SHA256 in TLS_AES_128_GCM_SHA256
+  # or -SHA256 in ECDHE-RSA-AES128-GCM-SHA256) BEFORE checking bulk key bit size!
+  local cipher_no_hash
+  cipher_no_hash=$(printf '%s' "$upper" | sed -E 's/[-_]SHA(1|224|256|384|512)$//')
 
-  if [ "$is_chacha" -eq 1 ] || printf '%s' "$upper" | grep -q '256'; then
+  local is_chacha=0
+  if printf '%s' "$cipher_no_hash" | grep -q 'CHACHA20'; then is_chacha=1; fi
+
+  if [ "$is_chacha" -eq 1 ] || printf '%s' "$cipher_no_hash" | grep -q '256'; then
     CIPHER_BITS=256
     CIPHER_GROVER_BITS=128
   else
