@@ -135,13 +135,14 @@ Preview your derived 32-character Chrome Extension ID locally with:
 ./get-extension-id.sh key.pem
 ```
 
-### 2. Chrome Web Store Publishing (Unsigned `.zip` via CWS API v2)
+### 2. Chrome Web Store Publishing (Verified CRX or Unsigned `.zip` via CWS API v2)
 
-1. **Initial Listing (One-Time Manual Upload):** Download `hosted/extension.zip` (or the workflow artifact) and upload it once in the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) to create the item and obtain your `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`.
-2. **Automated Updates ([`.github/workflows/publish-cws.yaml`](.github/workflows/publish-cws.yaml)):**
+1. **Initial Listing (One-Time Manual Upload):** Upload `hosted/extension.zip` once in the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) to create the item and obtain `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`.
+2. **Verified CRX Uploads (Recommended):** Under **Package → Verified CRX uploads** in the CWS Developer Dashboard, click **Opt in** and paste the PEM public key corresponding to `EXTENSION_KEY` (`openssl rsa -in key.pem -pubout`). [`.github/workflows/publish-cws.yaml`](.github/workflows/publish-cws.yaml) signs CWS uploads with `EXTENSION_KEY` (`package_format=signed_crx`) by default.
+3. **Automated Updates ([`.github/workflows/publish-cws.yaml`](.github/workflows/publish-cws.yaml)):**
    - Set `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID` in GitHub Secrets or Variables.
    - Configure authentication using **either**:
-     - **Google Cloud Service Account / Workload Identity Federation:** `CWS_SERVICE_ACCOUNT_JSON` (or `CWS_WIF_PROVIDER` + `CWS_SERVICE_ACCOUNT`), **or**
+     - **Workload Identity Federation / Service Account:** `CWS_WIF_PROVIDER` + `CWS_SERVICE_ACCOUNT` (or `CWS_SERVICE_ACCOUNT_JSON`), **or**
      - **OAuth 2.0 Refresh Token:** `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, and `CWS_REFRESH_TOKEN`.
    - Trigger **Actions → Publish to Chrome Web Store** (`upload_only` draft, `default_publish`, or `staged_publish`), or publish a GitHub Release.
 

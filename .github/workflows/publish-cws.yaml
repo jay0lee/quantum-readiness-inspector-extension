@@ -17,6 +17,14 @@ on:
         required: false
         default: "100"
         type: string
+      package_format:
+        description: "Package format (signed_crx for Verified CRX uploads; unsigned_zip if not opted in)"
+        required: false
+        default: "signed_crx"
+        type: choice
+        options:
+          - signed_crx
+          - unsigned_zip
   release:
     types: [published]
 
@@ -42,24 +50,72 @@ jobs:
       - name: Run automated verification suite
         run: python3 tests/run-tests.py
 
-      - name: Build clean unsigned ZIP for Chrome Web Store
+      - name: Ensure Google Chrome is available for Verified CRX signing
+        if: env.NEEDS_CRX == 'true'
+        env:
+          NEEDS_CRX: ${{ secrets.EXTENSION_KEY != '' && github.event.inputs.package_format != 'unsigned_zip' }}
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Build package for Chrome Web Store (Verified CRX or unsigned ZIP)
+        id: build_pkg
+        env:
+          EXTENSION_KEY: ${{ secrets.EXTENSION_KEY }}
+          PACKAGE_FORMAT: ${{ github.event.inputs.package_format || 'signed_crx' }}
         run: |
-          stage_dir=$(mktemp -d)
+          set -euo pipefail
+          stage_parent=$(mktemp -d)
+          stage_dir="${stage_parent}/ext"
+          mkdir -p "$stage_dir"
           cp -R extension/. "$stage_dir/"
-          # Guarantee no 'key' field is embedded in manifest.json so CWS manages signing
-          jq 'del(.key)' "$stage_dir/manifest.json" > "$stage_dir/manifest.tmp.json"
+
+          # Guarantee no 'key' or self-hosted 'update_url' field is embedded in manifest.json
+          jq 'del(.key, .update_url)' "$stage_dir/manifest.json" > "$stage_dir/manifest.tmp.json"
           mv "$stage_dir/manifest.tmp.json" "$stage_dir/manifest.json"
 
           ext_ver=$(jq -r '.version' "$stage_dir/manifest.json")
-          echo "Packaging unsigned CWS zip for version ${ext_ver}"
 
-          rm -f cws-unsigned.zip
-          (
-            cd "$stage_dir"
-            zip -r -X "$GITHUB_WORKSPACE/cws-unsigned.zip" . -x "*.DS_Store" -x "__MACOSX/*"
-          )
-          rm -rf "$stage_dir"
-          ls -lh cws-unsigned.zip
+          if [ "${PACKAGE_FORMAT}" = "signed_crx" ]; then
+            if [ -z "${EXTENSION_KEY}" ]; then
+              echo "::error::PACKAGE_FORMAT=signed_crx requires the EXTENSION_KEY secret to sign the Verified CRX upload."
+              rm -rf "$stage_parent"
+              exit 1
+            fi
+            echo "Packing Verified CRX3 signed with EXTENSION_KEY for version ${ext_ver}..."
+            key_file="$(mktemp)"
+            chmod 600 "$key_file"
+            printf '%s\n' "$EXTENSION_KEY" > "$key_file"
+
+            CHROME_BIN=$(command -v google-chrome || command -v google-chrome-stable || command -v chrome)
+            "$CHROME_BIN" --pack-extension="$stage_dir" --pack-extension-key="$key_file"
+            rm -f "$key_file"
+
+            mv -f "${stage_parent}/ext.crx" "$GITHUB_WORKSPACE/cws-package.crx"
+            rm -rf "$stage_parent"
+            ls -lh "$GITHUB_WORKSPACE/cws-package.crx"
+
+            {
+              echo "pkg_path=cws-package.crx"
+              echo "upload_filename=extension.crx"
+              echo "content_type=application/x-chrome-extension"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "Packaging unsigned CWS zip for version ${ext_ver}..."
+            rm -f "$GITHUB_WORKSPACE/cws-package.zip"
+            (
+              cd "$stage_dir"
+              zip -r -X "$GITHUB_WORKSPACE/cws-package.zip" . -x "*.DS_Store" -x "__MACOSX/*"
+            )
+            rm -rf "$stage_parent"
+            ls -lh "$GITHUB_WORKSPACE/cws-package.zip"
+
+            {
+              echo "pkg_path=cws-package.zip"
+              echo "upload_filename=extension.zip"
+              echo "content_type=application/zip"
+            } >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Authenticate via Google Cloud WIF or Service Account (if configured)
         id: gcp_auth
@@ -85,6 +141,9 @@ jobs:
           OAUTH_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
           PUBLISH_MODE: ${{ github.event.inputs.publish_mode || 'default_publish' }}
           DEPLOY_PERCENTAGE: ${{ github.event.inputs.deploy_percentage || '100' }}
+          PKG_PATH: ${{ steps.build_pkg.outputs.pkg_path }}
+          UPLOAD_FILENAME: ${{ steps.build_pkg.outputs.upload_filename }}
+          CONTENT_TYPE: ${{ steps.build_pkg.outputs.content_type }}
         run: |
           set -euo pipefail
 
@@ -108,12 +167,14 @@ jobs:
             ACCESS_TOKEN=$(printf '%s' "$token_resp" | jq -r '.access_token')
           fi
 
-          echo "Uploading unsigned cws-unsigned.zip to Chrome Web Store API v2..."
+          echo "Uploading ${PKG_PATH} (${UPLOAD_FILENAME}) to Chrome Web Store API v2..."
           upload_resp=$(curl -sS --fail-with-body \
             -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-            -H "Content-Type: application/zip" \
+            -H "X-Goog-Upload-Protocol: raw" \
+            -H "X-Goog-Upload-File-Name: ${UPLOAD_FILENAME}" \
+            -H "Content-Type: ${CONTENT_TYPE}" \
             -X POST \
-            --data-binary @cws-unsigned.zip \
+            --data-binary @"${PKG_PATH}" \
             "https://chromewebstore.googleapis.com/upload/v2/publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}:upload")
 
           echo "$upload_resp" | jq .
