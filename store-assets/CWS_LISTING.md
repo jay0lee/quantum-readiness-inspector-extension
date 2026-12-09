@@ -26,7 +26,7 @@ Everything needed to submit **Quantum Readiness Inspector** in the [Chrome Web S
 ```text
 Is the website you are visiting protected against Harvest-Now-Decrypt-Later (HNDL) quantum attacks—and will its TLS certificate chain survive upcoming browser root-store changes?
 
-Quantum Readiness Inspector evaluates the live TLS / QUIC cryptographic handshake and X.509 certificate hierarchy of any website in one click. It grades every connection on a classic A+ through F rubric (100 base points + up to +25 Extra Credit) and links every finding directly to official NIST, IETF, NSA CNSA 2.0, and browser root-policy standards.
+Quantum Readiness Inspector evaluates the live TLS / QUIC cryptographic handshake negotiated between your browser and any website, alongside its full X.509 certificate hierarchy, in one click. It grades every negotiated connection on a classic A+ through F rubric (100 base points + up to +25 Extra Credit) and links every finding directly to official NIST, IETF, and browser root-policy standards.
 
 KEY CAPABILITIES
 
@@ -40,9 +40,9 @@ Verifies TLS 1.3 and QUIC (HTTP/3) encrypted handshakes alongside AEAD symmetric
 Parses ASN.1 DER certificates and TLS SignatureScheme telemetry locally to check RSA modulus lengths, ECC curves (P-256 vs. P-384/P-521), FIPS 204 ML-DSA / FIPS 205 SLH-DSA / Composite PQC OIDs, and IETF PLANTS Merkle Tree Certificates (MTCs). Proactively flags issuing CAs using ECDSA P-256 keys scheduled for Chrome 164 distrust on March 15, 2027, as well as transitional RSA-2048 intermediate CAs.
 
 • Classic A+ to F Grading with Extra Credit (+25 Bonus)
-Standard X25519MLKEM768 + TLS 1.3 + strong P-384/RSA-3072+ certificate chains earn Grade A (100/100). Unlock A+ by deploying defense-in-depth Extra Credit margins:
+Standard X25519MLKEM768 + TLS 1.3 + strong P-384/RSA-3072+ certificate chains earn Grade A (100/100). Unlock A+ when the negotiated session includes defense-in-depth Extra Credit margins:
   - +10 pts: NIST Category 5 key exchange (SecP384r1MLKEM1024 / ML-KEM-1024)
-  - +5 pts: 256-bit Grover-resistant symmetric cipher (AES-256-GCM / ChaCha20-Poly1305)
+  - +5 pts: AES-256 Grover-resistant symmetric cipher (AES-256-GCM / TLS_AES_256_GCM_SHA384)
   - +10 pts: Post-Quantum X.509 signature (ML-DSA, SLH-DSA) or Merkle Tree Certificate (MTC)
 
 • All-Origins Subresource Scanner & Dedicated DevTools "Quantum" Panel
@@ -114,5 +114,8 @@ Inspects and grades the active website's TLS / QUIC cryptographic handshake (pos
 ## 5. Automated Future Updates via GitHub Actions
 
 Once you upload `hosted/extension.zip` once in the CWS Developer Dashboard to create the item and obtain its **32-character Extension ID**:
-1. Add your CWS API credentials (`CWS_PUBLISHER_ID`, `CWS_EXTENSION_ID`, plus either `GCP_WORKLOAD_IDENTITY_PROVIDER` + `GCP_SERVICE_ACCOUNT` or `CWS_CLIENT_ID` + `CWS_CLIENT_SECRET` + `CWS_REFRESH_TOKEN`) as GitHub repository secrets on `jay0lee/quantum-readiness-inspector-extension`.
-2. Trigger **Actions -> Publish to Chrome Web Store** (`.github/workflows/publish-cws.yaml`) anytime to upload and publish the latest unsigned `hosted/extension.zip` directly via Chrome Web Store API v2.
+1. Add your CWS IDs (`CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID` as GitHub Secrets or Variables), plus **one** of:
+   - **Service Account JSON secret:** `CWS_SERVICE_ACCOUNT_JSON` (after adding the Service Account email under **Account -> Chrome Web Store API** in the CWS Developer Dashboard),
+   - **Keyless Workload Identity Federation variables:** `CWS_WIF_PROVIDER` + `CWS_SERVICE_ACCOUNT`, **or**
+   - **OAuth 2.0 Refresh Token secrets:** `CWS_CLIENT_ID` + `CWS_CLIENT_SECRET` + `CWS_REFRESH_TOKEN`.
+2. Trigger **Actions -> Publish to Chrome Web Store** (`.github/workflows/publish-cws.yaml`) or publish a GitHub Release to upload and publish the latest unsigned package directly via Chrome Web Store API v2.
