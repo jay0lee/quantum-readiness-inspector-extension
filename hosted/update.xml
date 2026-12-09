@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='eippegiojdnoijkfaekickbiadmiplep'>
-    <updatecheck codebase='https://jay0lee.github.io/quantum-readiness-inspector-extension/hosted/extension.crx' version='2026.1209.1455.32' />
+    <updatecheck codebase='https://jay0lee.github.io/quantum-readiness-inspector-extension/hosted/extension.crx' version='2026.1209.1525.29' />
   </app>
 </gupdate>
