@@ -34,6 +34,7 @@ REF_RFC_8439="https://www.rfc-editor.org/rfc/rfc8439"
 REF_IETF_MTC="https://datatracker.ietf.org/doc/draft-ietf-plants-merkle-tree-certs/"
 REF_NSA_CNSA2="https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF"
 REF_PQC_SERVER_GUIDE="https://developers.cloudflare.com/ssl/post-quantum-cryptography/"
+REF_GRADING_SPEC="https://github.com/jay0lee/quantum-readiness-inspector-extension/blob/main/GRADING_SPEC.md"
 
 usage() {
   cat <<'EOF'
@@ -957,7 +958,7 @@ grade_certificate_chain() {
         if { [ "$NODE_FAMILY" = "ECC" ] || [ "$NODE_FAMILY" = "EdDSA" ]; } && [ "$NODE_BITS" -gt 0 ] && [ "$NODE_BITS" -le 256 ]; then
           CERT_HAS_P256_CA=1
           if [ -z "$CERT_P256_CA_NAME" ]; then CERT_P256_CA_NAME="$ca_short"; fi
-          risk_note=" [P-256 CA DISTRUST MAR 2027]"
+          risk_note=" [P-256 CA]"
         elif [ "$NODE_FAMILY" = "RSA" ] && [ "$NODE_BITS" -ge 2048 ] && [ "$NODE_BITS" -lt 3072 ]; then
           CERT_HAS_RSA2048_CA=1
           if [ -z "$CERT_RSA2048_CA_NAME" ]; then CERT_RSA2048_CA_NAME="$ca_short"; fi
@@ -966,7 +967,9 @@ grade_certificate_chain() {
       fi
     fi
 
-    local line_entry="                     [${idx}] ${role_tag}: ${NODE_SUBJ:-Unknown} | Key: ${NODE_KEY_SUMMARY}${risk_note} | Sig: ${NODE_SIG_ALG:-Unknown}"
+    local role_pad="${role_tag}:"
+    if [ "$role_tag" = "CA  " ]; then role_pad="CA:  "; fi
+    local line_entry="[${idx}] ${role_pad} ${NODE_SUBJ:-Unknown} | ${NODE_KEY_SUMMARY}${risk_note} | ${NODE_SIG_ALG:-Unknown}"
     if [ -z "$CERT_CHAIN_LINES" ]; then
       CERT_CHAIN_LINES="$line_entry"
     else
@@ -997,21 +1000,22 @@ ${line_entry}"
   fi
 
   # Step A: Hard Trust & Integrity Failures
+  CERT_DEDUCTION_LINES=""
   if [ "$verify_failed" -eq 1 ] || [ "$leaf_expired" -eq 1 ] || [ "$any_weak_sig" -eq 1 ] || [ "$leaf_broken_size" -eq 1 ]; then
     CERT_POINTS=0
     CERT_IS_BROKEN=1
     if [ "$verify_failed" -eq 1 ]; then
       CERT_STATUS_LABEL="Certificate Verification Failed (${verify_err_msg:-Untrusted})"
-      CERT_MATH_LINES="0 / 10 pts -- TLS certificate trust verification failed (triggers Hard F override)."
+      CERT_DEDUCTION_LINES="                          -10 pts: TLS certificate trust verification failed"
     elif [ "$leaf_expired" -eq 1 ]; then
       CERT_STATUS_LABEL="Certificate Expired / Not Yet Valid"
-      CERT_MATH_LINES="0 / 10 pts -- Leaf certificate outside validity window (triggers Hard F override)."
+      CERT_DEDUCTION_LINES="                          -10 pts: Leaf certificate expired or outside validity window"
     elif [ "$any_weak_sig" -eq 1 ]; then
       CERT_STATUS_LABEL="Weak Signature (SHA-1/MD5)"
-      CERT_MATH_LINES="0 / 10 pts -- Weak SHA-1 or MD5 certificate signature in chain (triggers Hard F override)."
+      CERT_DEDUCTION_LINES="                          -10 pts: Weak SHA-1 or MD5 signature in chain"
     else
       CERT_STATUS_LABEL="Critically Weak Key (${CERT_LEAF_SUMMARY})"
-      CERT_MATH_LINES="0 / 10 pts -- Leaf public key below minimum classical threshold (triggers Hard F override)."
+      CERT_DEDUCTION_LINES="                          -10 pts: Critically weak leaf key (${CERT_LEAF_SUMMARY})"
     fi
     CERT_ASSESSMENT="Transport authentication failed; connection cannot be trusted."
     return 0
@@ -1025,7 +1029,6 @@ ${line_entry}"
     else
       CERT_STATUS_LABEL="Post-Quantum Certificate (${CERT_LEAF_SIG:-$CERT_LEAF_SUMMARY})"
     fi
-    CERT_MATH_LINES="+10 / 10 pts -- Post-quantum server authentication (eligible for +10 Extra Credit)."
     CERT_ASSESSMENT="Post-quantum server authentication resists real-time quantum forgery (+10 bonus)."
     if [ "$leaf_family" = "SLH-DSA" ]; then
       CERT_REFS="$REF_FIPS_205 $REF_IETF_MTC"
@@ -1044,34 +1047,32 @@ ${line_entry}"
   local score=10
   if [ "$leaf_parsed" -eq 0 ] || [ "$unknown_rsa_mod" -eq 1 ]; then
     score=9
-    CERT_MATH_LINES="9 (trusted certificate base; -1 unverified raw leaf key size)"
-  else
-    score=10
-    CERT_MATH_LINES="10 (verified trusted classical certificate base)"
+    CERT_DEDUCTION_LINES="                          -1 pt:  Unverified raw leaf key bit length"
   fi
 
   if [ "$CERT_TRANSITIONAL_LEAF" -eq 1 ]; then
     score=$((score - 2))
-    CERT_MATH_LINES="${CERT_MATH_LINES}
-                     -2 (transitional leaf key size: ${CERT_LEAF_SUMMARY}; industry favors P-384+ or RSA-3072+)"
+    local lline="                          -2 pts: Transitional leaf key (${CERT_LEAF_SUMMARY})"
+    CERT_DEDUCTION_LINES="${CERT_DEDUCTION_LINES:+${CERT_DEDUCTION_LINES}
+}${lline}"
   fi
 
   if [ "$CERT_HAS_P256_CA" -eq 1 ]; then
     score=$((score - 4))
-    CERT_MATH_LINES="${CERT_MATH_LINES}
-                     -4 (ECDSA P-256 CA in chain: ${CERT_P256_CA_NAME}; Chrome 164 distrusts public P-256 CAs Mar 15, 2027)"
+    local pline="                          -4 pts: ECDSA P-256 CA in chain (${CERT_P256_CA_NAME} -- Chrome distrusts 2027-03-15)"
+    CERT_DEDUCTION_LINES="${CERT_DEDUCTION_LINES:+${CERT_DEDUCTION_LINES}
+}${pline}"
   elif [ "$CERT_HAS_RSA2048_CA" -eq 1 ]; then
     score=$((score - 1))
-    CERT_MATH_LINES="${CERT_MATH_LINES}
-                     -1 (RSA-2048 CA in chain: ${CERT_RSA2048_CA_NAME}; migrate toward P-384+ or RSA-3072+ CAs)"
+    local rline="                          -1 pt:  RSA-2048 CA in chain (${CERT_RSA2048_CA_NAME})"
+    CERT_DEDUCTION_LINES="${CERT_DEDUCTION_LINES:+${CERT_DEDUCTION_LINES}
+}${rline}"
   fi
 
   if [ "$score" -lt 2 ]; then
     score=2
   fi
   CERT_POINTS="$score"
-  CERT_MATH_LINES="${CERT_MATH_LINES}
-                     = ${CERT_POINTS} / 10 pts"
 
   if [ "$CERT_HAS_P256_CA" -eq 1 ]; then
     CERT_STATUS_LABEL="${CERT_LEAF_SUMMARY} * P-256 CA Risk"
@@ -1284,20 +1285,11 @@ if [ -z "$URL_SCHEME" ] || { [ "$URL_SCHEME" != "https" ] && [ "$URL_SCHEME" != 
     exit 0
   fi
 
-  printf 'QUANTUM READINESS GRADING REPORT (Spec v%s)\n' "$SPEC_VERSION"
+  printf 'Quantum Readiness Report: %s\n' "$TARGET_URL"
   printf '========================================================================\n'
-  printf 'Target URL:          %s\n' "$TARGET_URL"
-  printf 'Client:              %s (%s)\n' "$RESOLVED_CURL" "$RESOLVED_CURL_VERSION"
-  printf '\nOVERALL RESULT\n'
-  printf -- '------------------------------------------------------------------------\n'
-  printf 'Letter Grade:        %s\n' "$FINAL_GRADE"
-  printf 'Verdict:             %s\n' "$FINAL_VERDICT"
-  printf 'Grade Rule Applied:  %s\n' "$FINAL_RULE"
-  if [ "$IS_PROT_STORE" -eq 1 ]; then
-    printf 'Explanation:         Browser extensions cannot attach DevTools to protected extension store URLs.\n'
-  else
-    printf 'Explanation:         Target does not use HTTP or HTTPS network transport.\n'
-  fi
+  printf 'Grade:             %s\n' "$FINAL_GRADE"
+  printf 'Verdict:           %s\n' "$FINAL_VERDICT"
+  printf '\nGrading Rubric:    %s\n' "$REF_GRADING_SPEC"
   exit 0
 fi
 
@@ -1314,30 +1306,23 @@ if [ "$URL_SCHEME" = "http" ]; then
     exit 0
   fi
 
-  printf 'QUANTUM READINESS GRADING REPORT (Spec v%s)\n' "$SPEC_VERSION"
+  printf 'Quantum Readiness Report: %s\n' "$TARGET_URL"
   printf '========================================================================\n'
-  printf 'Target URL:          %s\n' "$TARGET_URL"
-  printf 'Effective Origin:    %s\n' "$URL_ORIGIN"
-  printf 'Client:              %s (%s)\n' "$RESOLVED_CURL" "$RESOLVED_CURL_VERSION"
-  printf '\nOVERALL RESULT\n'
+  printf 'Grade:             F (0/100 -- Base 0/100, Extra Credit +0)\n'
+  printf 'Verdict:           %s\n' "$FINAL_VERDICT"
+  printf 'Effective Origin:  %s\n' "$URL_ORIGIN"
+  printf '\nScore Breakdown\n'
   printf -- '------------------------------------------------------------------------\n'
-  printf 'Letter Grade:        F\n'
-  printf 'Verdict:             %s\n' "$FINAL_VERDICT"
-  printf 'Total Score:         0 / 100 (Base: 0/100, Extra Credit: +0/25)\n'
-  printf 'Quantum Ready (KEM): No (Cleartext HTTP)\n'
-  printf '\nLINE-BY-LINE GRADING BREAKDOWN\n'
+  printf 'Key Exchange:       0/55  None\n'
+  printf 'Protocol:           0/20  HTTP (Unencrypted)\n'
+  printf 'Symmetric Cipher:   0/15  None\n'
+  printf 'Certificate Chain:  0/10  No TLS certificate\n'
+  printf 'Extra Credit:        +0   None earned\n'
+  printf '\nNext Steps\n'
   printf -- '------------------------------------------------------------------------\n'
-  printf '[1] Key Exchange (KEM): 0 / 55 pts -- Cleartext HTTP performs no key exchange.\n'
-  printf '[2] Transport Protocol: 0 / 20 pts -- Unencrypted HTTP transport.\n'
-  printf '[3] Symmetric Cipher:   0 / 15 pts -- No bulk encryption negotiated.\n'
-  printf '[4] Server Certificate: 0 / 10 pts -- No TLS certificate presented.\n'
-  printf '\nFINAL GRADE DETERMINATION\n'
-  printf -- '------------------------------------------------------------------------\n'
-  printf 'Grade Rule Applied:  %s\n' "$FINAL_RULE"
-  printf '\nACTIONABLE NEXT STEPS\n'
-  printf -- '------------------------------------------------------------------------\n'
-  printf '1. Enable HTTPS + PQC -- Serve over TLS 1.3 with X25519MLKEM768 hybrid key exchange.\n'
-  printf '   Link: %s\n' "$REF_PQC_SERVER_GUIDE"
+  printf -- '- Enable HTTPS + PQC -- Serve over TLS 1.3 with X25519MLKEM768 hybrid key exchange.\n'
+  printf '  %s\n' "$REF_PQC_SERVER_GUIDE"
+  printf '\nGrading Rubric:    %s\n' "$REF_GRADING_SPEC"
   exit 0
 fi
 
@@ -1439,13 +1424,11 @@ if [ "$EFFECTIVE_SCHEME" = "http" ] || [ "$URL_SCHEME" = "http" ]; then
       "$SPEC_VERSION" "$(json_escape "$EFFECTIVE_URL")" "$(json_escape "$URL_ORIGIN")" "$(json_escape "$FINAL_VERDICT")"
     exit 0
   fi
-  printf 'QUANTUM READINESS GRADING REPORT (Spec v%s)\n' "$SPEC_VERSION"
+  printf 'Quantum Readiness Report: %s\n' "$TARGET_URL"
   printf '========================================================================\n'
-  printf 'Target URL:          %s\n' "$TARGET_URL"
-  printf 'Effective URL:       %s\n' "$EFFECTIVE_URL"
-  printf 'Letter Grade:        F\n'
-  printf 'Verdict:             %s (redirected to cleartext HTTP)\n' "$FINAL_VERDICT"
-  printf 'Total Score:         0 / 100\n'
+  printf 'Grade:             F (0/100 -- Base 0/100, Extra Credit +0)\n'
+  printf 'Verdict:           %s (redirected to %s)\n' "$FINAL_VERDICT" "$EFFECTIVE_URL"
+  printf '\nGrading Rubric:    %s\n' "$REF_GRADING_SPEC"
   exit 0
 fi
 
@@ -1576,7 +1559,7 @@ if [ "$OUTPUT_JSON" -eq 1 ]; then
   exit 0
 fi
 
-# 8. Plain-Text Line-by-Line Grading Report (Strictly ASCII -- No ANSI, No Emoji)
+# 8. Concise Plain-Text Grading Report (Strictly ASCII -- No ANSI, No Emoji)
 HTTP_LABEL=""
 case "$HTTP_VER" in
   3) HTTP_LABEL=" (HTTP/3)" ;;
@@ -1584,133 +1567,75 @@ case "$HTTP_VER" in
   1.1|1.0) HTTP_LABEL=" (HTTP/${HTTP_VER})" ;;
 esac
 
-WARNINGS_LIST="None"
-if [ "$CERT_IS_BROKEN" -eq 1 ]; then
-  WARNINGS_LIST="Certificate trust / validation failure (${CERT_STATUS_LABEL})"
-elif [ "$CERT_HAS_P256_CA" -eq 1 ]; then
-  WARNINGS_LIST="ECDSA P-256 CA in chain (${CERT_P256_CA_NAME}) -- Chrome 164 distrusts public P-256 CAs on 2027-03-15"
-elif [ "$CERT_HAS_RSA2048_CA" -eq 1 ]; then
-  WARNINGS_LIST="RSA-2048 CA in chain (${CERT_RSA2048_CA_NAME}) -- migrate toward P-384+ or RSA-3072+ CAs"
+CIPHER_MODE_LABEL="AEAD"
+if [ "$CIPHER_IS_AEAD" -eq 0 ]; then
+  CIPHER_MODE_LABEL="non-AEAD"
 fi
-if [ "$KEX_QUANTUM_READY" -eq 0 ]; then
-  if [ "$WARNINGS_LIST" = "None" ]; then
-    WARNINGS_LIST="Classical key exchange exposed to Harvest-Now-Decrypt-Later (HNDL) recording"
-  else
-    WARNINGS_LIST="${WARNINGS_LIST}; HNDL exposed key exchange"
+
+CERT_HEADLINE="${CERT_STATUS_LABEL}"
+if [ -n "$CERT_LEAF_SUBJ" ]; then
+  CERT_HEADLINE="${CERT_LEAF_SUBJ} (${CERT_LEAF_SUMMARY})"
+fi
+
+printf 'Quantum Readiness Report: %s\n' "$RAW_INPUT_URL"
+printf '========================================================================\n'
+printf 'Grade:             %s (%d/100 -- Base %d/100, Extra Credit +%d)\n' "$FINAL_GRADE" "$TOTAL_SCORE" "$BASE_SCORE" "$EC_POINTS"
+printf 'Verdict:           %s\n' "$FINAL_VERDICT"
+if [ "$EFFECTIVE_URL" != "$RAW_INPUT_URL" ]; then
+  printf 'Effective URL:     %s\n' "$EFFECTIVE_URL"
+else
+  printf 'Effective Origin:  %s\n' "$URL_ORIGIN"
+fi
+
+printf '\nScore Breakdown\n'
+printf -- '------------------------------------------------------------------------\n'
+printf 'Key Exchange:      %2d/55  %s (%s)\n' "$KEX_POINTS" "$KEX_DISPLAY" "$KEX_SUMMARY"
+printf 'Protocol:          %2d/20  %s%s\n' "$PROTO_POINTS" "$PROTO_DISPLAY" "$HTTP_LABEL"
+printf 'Symmetric Cipher:  %2d/15  %s (%d-bit %s)\n' "$CIPHER_POINTS" "$CIPHER_DISPLAY" "$CIPHER_BITS" "$CIPHER_MODE_LABEL"
+printf 'Certificate Chain: %2d/10  %s\n' "$CERT_POINTS" "$CERT_HEADLINE"
+if [ -n "$CERT_DEDUCTION_LINES" ]; then
+  printf '%s\n' "$CERT_DEDUCTION_LINES"
+fi
+if [ "$CLASSICAL_CAP_APPLIED" -eq 1 ]; then
+  printf 'Base Cap:                 Capped at 63/100 (non-PQC key exchange)\n'
+fi
+
+if [ "$EC_POINTS" -eq 0 ]; then
+  printf 'Extra Credit:        +0   None earned\n'
+else
+  EC_FIRST=1
+  emit_ec_line() {
+    local pts_str="+${1}"
+    if [ "$EC_FIRST" -eq 1 ]; then
+      printf 'Extra Credit:      %4s   %s\n' "$pts_str" "$2"
+      EC_FIRST=0
+    else
+      printf '                   %4s   %s\n' "$pts_str" "$2"
+    fi
+  }
+  if [ "$EC_CAT5_AWARDED" -gt 0 ]; then
+    emit_ec_line 10 "Category 5 KEM (${KEX_DISPLAY})"
+  fi
+  if [ "$EC_CIPH256_AWARDED" -gt 0 ]; then
+    emit_ec_line 5 "AES-256 Grover-Resistant Cipher (${CIPHER_DISPLAY})"
+  fi
+  if [ "$EC_PQCERT_AWARDED" -gt 0 ]; then
+    emit_ec_line 10 "Post-Quantum Server Certificate (${CERT_LEAF_SIG:-$CERT_LEAF_SUMMARY})"
   fi
 fi
 
-printf 'QUANTUM READINESS GRADING REPORT (Spec v%s)\n' "$SPEC_VERSION"
-printf '========================================================================\n'
-printf 'Target URL:          %s\n' "$RAW_INPUT_URL"
-if [ "$EFFECTIVE_URL" != "$RAW_INPUT_URL" ]; then
-  printf 'Effective URL:       %s\n' "$EFFECTIVE_URL"
-fi
-printf 'Effective Origin:    %s\n' "$URL_ORIGIN"
-printf 'Client:              %s (%s)\n' "$RESOLVED_CURL" "$RESOLVED_CURL_VERSION"
-printf 'Handshake Profile:   %s\n' "$CURVES_PROFILE_LABEL"
-
-printf '\nOVERALL RESULT\n'
-printf -- '------------------------------------------------------------------------\n'
-printf 'Letter Grade:        %s\n' "$FINAL_GRADE"
-printf 'Verdict:             %s\n' "$FINAL_VERDICT"
-printf 'Total Score:         %d / 100 (Base: %d/100, Extra Credit: +%d/25)\n' "$TOTAL_SCORE" "$BASE_SCORE" "$EC_POINTS"
-if [ "$FINAL_QUANTUM_READY" -eq 1 ]; then
-  printf 'Quantum Ready:       Yes (HNDL Protected)\n'
-elif [ "$CERT_IS_BROKEN" -eq 1 ]; then
-  printf 'Quantum Ready:       No (Certificate Trust Failure)\n'
-else
-  printf 'Quantum Ready:       No (HNDL Vulnerable)\n'
-fi
-printf 'Warnings:            %s\n' "$WARNINGS_LIST"
-
-printf '\nLINE-BY-LINE GRADING BREAKDOWN\n'
-printf -- '------------------------------------------------------------------------\n'
-printf '[1] Key Exchange (KEM): %d / %d pts\n' "$KEX_POINTS" "$KEX_MAX"
-printf '    Negotiated:      %s (%s)\n' "$KEX_DISPLAY" "$KEX_SUMMARY"
-printf '    Scoring Rule:    %s\n' "$KEX_RULE"
-printf '    Assessment:      %s\n' "$KEX_ASSESSMENT"
-print_refs "$KEX_REFS"
-
-printf '\n[2] Transport Protocol: %d / %d pts\n' "$PROTO_POINTS" "$PROTO_MAX"
-printf '    Negotiated:      %s%s\n' "$PROTO_DISPLAY" "$HTTP_LABEL"
-printf '    Scoring Rule:    %s\n' "$PROTO_RULE"
-printf '    Assessment:      %s\n' "$PROTO_ASSESSMENT"
-print_refs "$PROTO_REFS"
-
-printf '\n[3] Symmetric Cipher: %d / %d pts\n' "$CIPHER_POINTS" "$CIPHER_MAX"
-printf '    Negotiated:      %s (%d-bit key, ~%d-bit Grover strength)\n' "$CIPHER_DISPLAY" "$CIPHER_BITS" "$CIPHER_GROVER_BITS"
-printf '    Scoring Rule:    %s\n' "$CIPHER_RULE"
-printf '    Assessment:      %s\n' "$CIPHER_ASSESSMENT"
-print_refs "$CIPHER_REFS"
-
-printf '\n[4] Server Certificate & CA Chain: %d / %d pts\n' "$CERT_POINTS" "$CERT_MAX"
-printf '    Status:          %s\n' "$CERT_STATUS_LABEL"
-if [ -n "$CERT_LEAF_SUBJ" ]; then
-  printf '    Leaf Subject:    %s\n' "$CERT_LEAF_SUBJ"
-fi
-if [ -n "$CERT_LEAF_VALIDITY" ]; then
-  printf '    Validity:        %s\n' "$CERT_LEAF_VALIDITY"
-fi
-printf '    Scoring Math:    %s\n' "$CERT_MATH_LINES"
 if [ -n "$CERT_CHAIN_LINES" ]; then
-  printf '    Chain Detail:\n%s\n' "$CERT_CHAIN_LINES"
-fi
-printf '    Assessment:      %s\n' "$CERT_ASSESSMENT"
-print_refs "$CERT_REFS"
-
-printf '\nBASE SCORE SUBTOTAL\n'
-printf -- '------------------------------------------------------------------------\n'
-if [ "$CLASSICAL_CAP_APPLIED" -eq 1 ]; then
-  printf 'Calculation:         %d (KEX) + %d (Protocol) + %d (Cipher) + %d (Certificate) = %d -> capped at 63 / 100 pts (non-PQC cap)\n' \
-    "$KEX_POINTS" "$PROTO_POINTS" "$CIPHER_POINTS" "$CERT_POINTS" "$RAW_BASE_SUM"
-else
-  printf 'Calculation:         %d (KEX) + %d (Protocol) + %d (Cipher) + %d (Certificate) = %d / 100 pts\n' \
-    "$KEX_POINTS" "$PROTO_POINTS" "$CIPHER_POINTS" "$CERT_POINTS" "$BASE_SCORE"
+  printf '\nCertificate Chain\n'
+  printf -- '------------------------------------------------------------------------\n'
+  printf '%s\n' "$CERT_CHAIN_LINES"
 fi
 
-printf '\nEXTRA CREDIT EVALUATION (Unlocks A+ at >= 97/100 when Extra Credit > 0)\n'
-printf -- '------------------------------------------------------------------------\n'
-if [ "$EC_ELIGIBLE" -eq 1 ]; then
-  printf 'Eligibility Gate:    ELIGIBLE (Quantum-ready KEM = Yes, Modern protocol = Yes, Valid cipher = Yes, Trusted cert = Yes)\n'
-else
-  printf 'Eligibility Gate:    NOT ELIGIBLE (Requires post-quantum key exchange, valid cipher, modern transport, and trusted certificate)\n'
-fi
-
-if [ "$EC_CAT5_AWARDED" -gt 0 ]; then
-  printf '  - [+10 / +10 pts] Category 5 KEM (ML-KEM-1024): AWARDED -- Negotiated %s (NIST Category 5 margin).\n' "$KEX_DISPLAY"
-else
-  printf '  - [ +0 / +10 pts] Category 5 KEM (ML-KEM-1024): NOT AWARDED -- Optional Category 5 ML-KEM-1024 not negotiated.\n'
-fi
-
-if [ "$EC_CIPH256_AWARDED" -gt 0 ]; then
-  printf '  - [ +5 /  +5 pts] AES-256 Grover-Resistant Cipher: AWARDED -- %s retains ~128-bit AES margin under Grover search.\n' "$CIPHER_DISPLAY"
-elif [ "$CIPHER_IS_256_STRONG" -eq 1 ]; then
-  printf '  - [ +0 /  +5 pts] AES-256 Grover-Resistant Cipher: NOT AWARDED -- %s is AES-256, but Extra Credit activates only with PQC key exchange.\n' "$CIPHER_DISPLAY"
-else
-  printf '  - [ +0 /  +5 pts] AES-256 Grover-Resistant Cipher: NOT AWARDED -- Negotiated %s (AES-256-GCM / TLS_AES_256_GCM_SHA384 required).\n' "$CIPHER_DISPLAY"
-fi
-
-if [ "$EC_PQCERT_AWARDED" -gt 0 ]; then
-  printf '  - [+10 / +10 pts] Post-Quantum Server Certificate: AWARDED -- Authenticated via %s.\n' "${CERT_LEAF_SIG:-$CERT_LEAF_SUMMARY}"
-elif [ "$CERT_IS_PQ" -eq 1 ]; then
-  printf '  - [ +0 / +10 pts] Post-Quantum Server Certificate: NOT AWARDED -- Certificate is PQC, but Extra Credit requires PQC key exchange and valid transport.\n'
-else
-  printf '  - [ +0 / +10 pts] Post-Quantum Server Certificate: NOT AWARDED -- Classical leaf certificate (ML-DSA, SLH-DSA, or Merkle Tree Cert required).\n'
-fi
-printf 'Extra Credit Total:  +%d / +25 pts\n' "$EC_POINTS"
-
-printf '\nFINAL GRADE DETERMINATION\n'
-printf -- '------------------------------------------------------------------------\n'
-printf 'Total Score:         %d (Base) + %d (Extra Credit) = %d / 100\n' "$BASE_SCORE" "$EC_POINTS" "$TOTAL_SCORE"
-printf 'Grade Rule Applied:  %s\n' "$FINAL_RULE"
-
-printf '\nACTIONABLE NEXT STEPS\n'
+printf '\nNext Steps\n'
 printf -- '------------------------------------------------------------------------\n'
 REC_NUM=0
 emit_rec() {
   REC_NUM=$((REC_NUM + 1))
-  printf '%d. %s -- %s\n   Link: %s\n' "$REC_NUM" "$1" "$2" "$3"
+  printf -- '- %s -- %s\n  %s\n' "$1" "$2" "$3"
 }
 
 if [ "$CERT_IS_BROKEN" -eq 1 ]; then
@@ -1754,3 +1679,5 @@ if [ "$REC_NUM" -eq 0 ]; then
     emit_rec "Posture Verified" "ML-KEM protects traffic today; track Merkle Tree Certs for PQC auth next." "$REF_IETF_MTC"
   fi
 fi
+
+printf '\nGrading Rubric:    %s\n' "$REF_GRADING_SPEC"

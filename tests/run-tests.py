@@ -1284,7 +1284,11 @@ def run_cli_parity_tests():
                 check=True,
             )
             assert_strict_plain_ascii(txt_res.stdout, f"{label} CLI text")
-            assert_true(f"Letter Grade:        {exp['grade']}" in txt_res.stdout, f"{label}: text grade mismatch")
+            assert_true(f"Grade:             {exp['grade']}" in txt_res.stdout, f"{label}: text grade mismatch")
+            assert_true(
+                "https://github.com/jay0lee/quantum-readiness-inspector-extension/blob/main/GRADING_SPEC.md" in txt_res.stdout,
+                f"{label}: expected link to GRADING_SPEC.md",
+            )
 
             # 2) Machine-readable --json parity check against extension evaluateConnection()
             json_res = subprocess.run(
