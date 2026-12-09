@@ -508,8 +508,8 @@ export function analyzeCipher(cipher = "", mac = "") {
       explanation: isAes256Aead
         ? "AES-256 AEAD retains ~128-bit margin under Grover's search (+5 bonus)."
         : isChaCha20
-          ? "Modern 256-bit stream AEAD; +5 Extra Credit requires AES-256-GCM (SHA-384)."
-          : "Practically quantum-safe 128-bit AEAD; AES-256-GCM adds ~128-bit Grover margin.",
+          ? "Modern 256-bit stream AEAD (mobile/client preference; negotiated AES-256-GCM earns +5)."
+          : "Quantum-safe 128-bit AEAD (stock Chrome's 1st choice; negotiated AES-256-GCM earns +5).",
       links: [cipherSpecLink, STANDARDS_LINKS.NSA_CNSA2]
     };
   }
@@ -1117,7 +1117,7 @@ function buildExtraCreditItems({ kex, cipher, cert, eligible }) {
       awarded: Boolean(eligible && kex.isCategory5Kem),
       detail: kex.isCategory5Kem
         ? `Negotiated ${kex.displayName} (NIST Category 5 margin).`
-        : "Optional: ML-KEM-768 earns Grade A; ML-KEM-1024 adds Category 5 margin.",
+        : "Not negotiated (stock Chrome offers X25519MLKEM768 unless policy prefers ML-KEM-1024).",
       link: STANDARDS_LINKS.FIPS_203
     },
     {
@@ -1130,7 +1130,7 @@ function buildExtraCreditItems({ kex, cipher, cert, eligible }) {
         ? eligible
           ? `${cipher.displayName} keeps ~128-bit AES margin under Grover's search.`
           : `${cipher.displayName} is AES-256 (activates once ML-KEM is enabled).`
-        : "Optional: AES-256-GCM (TLS_AES_256_GCM_SHA384) adds 128-bit Grover & SHA-384 margin.",
+        : "Not negotiated (stock Chrome prefers AES-128-GCM unless client or server prioritizes AES-256).",
       link: STANDARDS_LINKS.NIST_SP_800_38D
     },
     {
@@ -1227,8 +1227,8 @@ function buildRecommendations({ kex, proto, cipher, cert }) {
     });
   } else if (kex.quantumReady && !cipher.is256BitStrong) {
     recs.push({
-      title: "Optional +5 Bonus",
-      text: "Prioritize AES-256-GCM (TLS_AES_256_GCM_SHA384) for wider Grover & SHA-384 margin.",
+      title: "Negotiated Cipher",
+      text: `Session used ${cipher.displayName} (client preference); AES-256-GCM requires client or server override.`,
       link: STANDARDS_LINKS.NIST_SP_800_38D
     });
   }

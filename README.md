@@ -81,14 +81,27 @@ brew install curl
 
 ### Usage
 
+Both the extension and [`quantum-grade.sh`](quantum-grade.sh) grade **the connection as jointly negotiated by client and server**. By default, `quantum-grade.sh` sends stock Chrome's `ClientHello` preferences, and provides client-behavior flags to strengthen, weaken/downgrade, or customize what the client requests:
+
 ```bash
-# Plain-text line-by-line grading report (Chrome default ClientHello profile)
-./quantum-grade.sh https://pq.cloudflareresearch.com/
+# Default: grade the connection using stock Chrome ClientHello preferences
+./quantum-grade.sh https://www.google.com/
 
-# Actively probe whether the server supports NIST Category 5 ML-KEM-1024
-./quantum-grade.sh --probe-cat5 https://www.google.com/
+# Strengthen client preferences (prefer ML-KEM-1024 and AES-256-GCM)
+./quantum-grade.sh --prefer-mlkem1024 --prefer-aes256 https://www.google.com/
 
-# Machine-readable JSON output matching the Chrome Extension schema
+# Simulate a mobile / non-AES-NI client preferring ChaCha20-Poly1305
+./quantum-grade.sh --prefer-chacha20 https://www.cloudflare.com/
+
+# Simulate a legacy non-PQC or TLS 1.2-only client to audit downgrade posture
+./quantum-grade.sh --no-pqc https://www.google.com/
+./quantum-grade.sh --tls12-only --prefer-cbc https://www.google.com/
+
+# Strict PQC-only / TLS 1.3-only handshake (fails if server falls back to classical or TLS 1.2)
+./quantum-grade.sh --pqc-only --tls13-only https://pq.cloudflareresearch.com/
+
+# Arbitrary custom OpenSSL group / cipher lists or JSON output
+./quantum-grade.sh --curves P-384:P-256 --tls13-ciphers TLS_AES_256_GCM_SHA384 https://csrc.nist.gov/
 ./quantum-grade.sh --json https://csrc.nist.gov/
 ```
 

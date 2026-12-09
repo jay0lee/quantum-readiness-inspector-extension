@@ -1327,7 +1327,94 @@ def run_cli_parity_tests():
                     j_pts = exp["components"][comp_key]["points"]
                     assert_true(c_pts == j_pts, f"{label} [{comp_key}]: CLI {c_pts} != JS {j_pts}")
 
-    print("   ✓ GRADING_SPEC.md & quantum-grade.sh verified across 15 parity vectors (zero drift, pure ASCII)!")
+        # --- C. Client-Behavior Modifier Flags Verification (Strengthening & Weakening) ---
+        arg_capture_path = Path(tmp) / "captured_args.json"
+        adaptive_curl = Path(tmp) / "adaptive_pqc_curl.py"
+        adaptive_curl.write_text(
+            f"#!/usr/bin/env python3\n"
+            f"import json, sys\n"
+            f"args = sys.argv[1:]\n"
+            f"if '--version' in args:\n"
+            f"    print('curl 8.23.0 (x86_64) libcurl/8.23.0 OpenSSL/4.1.0 zlib/1.3 nghttp2/1.69.0 ngtcp2/1.20.0')\n"
+            f"    sys.exit(0)\n"
+            f"json.dump(args, open({json.dumps(str(arg_capture_path))}, 'w'))\n"
+            f"curves = args[args.index('--curves') + 1].split(':')\n"
+            f"t13 = args[args.index('--tls13-ciphers') + 1].split(':')\n"
+            f"t12 = args[args.index('--ciphers') + 1].split(':')\n"
+            f"wfmt = args[args.index('-w') + 1]\n"
+            f"url = args[-1]\n"
+            f"is_t12 = '--tls-max' in args and args[args.index('--tls-max') + 1] == '1.2'\n"
+            f"proto = 'TLSv1.2' if is_t12 else 'TLSv1.3'\n"
+            f"cipher = t12[0] if is_t12 else t13[0]\n"
+            f"group = 'X25519' if is_t12 else curves[0]\n"
+            f"pems = {json.dumps(der_b64_to_pem(certs_b64['p384']) + chr(10) + der_b64_to_pem(certs_b64['p384']))}\n"
+            f"sys.stderr.write(f'* SSL connection using {{proto}} / {{cipher}} / {{group}} / id-ecPublicKey\\n')\n"
+            f"out = (wfmt.replace('%{{certs}}', pems)\n"
+            f"           .replace('%{{url_effective}}', url)\n"
+            f"           .replace('%{{scheme}}', 'HTTPS')\n"
+            f"           .replace('%{{http_version}}', '1.1' if '--http1.1' in args else '2')\n"
+            f"           .replace('%{{ssl_verify_result}}', '0'))\n"
+            f"sys.stdout.write(out)\n",
+            encoding="utf-8",
+        )
+        adaptive_curl.chmod(0o755)
+
+        # 1) Default stock Chrome profile -> X25519MLKEM768 + TLS_AES_128_GCM_SHA256 -> 100/100 Grade A
+        r_def = json.loads(
+            subprocess.check_output(
+                ["bash", str(cli_path), "--curl", str(adaptive_curl), "--json", "https://adaptive.example/"],
+                text=True,
+            )
+        )
+        assert_true(r_def["totalScore"] == 100 and r_def["grade"] == "A", f"Default profile expected 100 A, got {r_def}")
+
+        # 2) Strengthened client (--prefer-mlkem1024 --prefer-aes256 --tls13-only) -> 115/100 Grade A+
+        r_str = json.loads(
+            subprocess.check_output(
+                [
+                    "bash", str(cli_path), "--curl", str(adaptive_curl),
+                    "--prefer-mlkem1024", "--prefer-aes256", "--tls13-only", "--json", "https://adaptive.example/",
+                ],
+                text=True,
+            )
+        )
+        cap_str = json.loads(arg_capture_path.read_text(encoding="utf-8"))
+        assert_true("--tlsv1.3" in cap_str, "Expected --tlsv1.3 passed to curl")
+        assert_true(r_str["totalScore"] == 115 and r_str["grade"] == "A+", f"Strengthened expected 115 A+, got {r_str}")
+
+        # 3) Mobile stream-cipher client (--prefer-chacha20) -> 100/100 Grade A (0 Extra Credit)
+        r_cha = json.loads(
+            subprocess.check_output(
+                ["bash", str(cli_path), "--curl", str(adaptive_curl), "--prefer-chacha20", "--json", "https://adaptive.example/"],
+                text=True,
+            )
+        )
+        assert_true(r_cha["totalScore"] == 100 and r_cha["extraCreditPoints"] == 0, f"ChaCha20 expected 100/0 EC, got {r_cha}")
+
+        # 4) Weakened / legacy client (--no-pqc) -> X25519 + TLS 1.3 -> 14 + 20 + 15 + 10 = 59/100 Grade F
+        r_nopq = json.loads(
+            subprocess.check_output(
+                ["bash", str(cli_path), "--curl", str(adaptive_curl), "--no-pqc", "--json", "https://adaptive.example/"],
+                text=True,
+            )
+        )
+        assert_true(r_nopq["totalScore"] == 59 and r_nopq["grade"] == "F", f"--no-pqc expected 59 F, got {r_nopq}")
+
+        # 5) Legacy TLS 1.2 + CBC-preferring client (--tls12-only --prefer-cbc --http1.1) -> 14 + 10 + 5 + 10 = 39/100 Grade F
+        r_t12 = json.loads(
+            subprocess.check_output(
+                [
+                    "bash", str(cli_path), "--curl", str(adaptive_curl),
+                    "--tls12-only", "--prefer-cbc", "--http1.1", "--json", "https://adaptive.example/",
+                ],
+                text=True,
+            )
+        )
+        cap_t12 = json.loads(arg_capture_path.read_text(encoding="utf-8"))
+        assert_true("--tls-max" in cap_t12 and "1.2" in cap_t12 and "--http1.1" in cap_t12, "Expected --tls-max 1.2 & --http1.1")
+        assert_true(r_t12["totalScore"] == 39 and r_t12["grade"] == "F", f"--tls12-only --prefer-cbc expected 39 F, got {r_t12}")
+
+    print("   ✓ GRADING_SPEC.md, 16 parity vectors, and CLI client-behavior modifiers verified (zero drift, pure ASCII)!")
 
 
 if __name__ == "__main__":

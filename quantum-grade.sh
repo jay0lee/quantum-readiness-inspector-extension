@@ -12,11 +12,20 @@ set -euo pipefail
 
 SPEC_VERSION="1.0"
 
-# Chrome ClientHello parity profile (GRADING_SPEC.md Section 5)
+# ClientHello profiles (GRADING_SPEC.md Section 5)
 CHROME_DEFAULT_CURVES="X25519MLKEM768:X25519:P-256:P-384"
-CAT5_PROBE_CURVES="SecP384r1MLKEM1024:MLKEM1024:X25519MLKEM768:X25519:P-256:P-384"
+MLKEM1024_PREF_CURVES="MLKEM1024:SecP384r1MLKEM1024:X25519MLKEM768:X25519:P-256:P-384"
+PQC_ONLY_CURVES="X25519MLKEM768:SecP384r1MLKEM1024:MLKEM1024:SecP256r1MLKEM768:MLKEM768"
+CLASSICAL_ONLY_CURVES="X25519:P-256:P-384"
+
 CHROME_TLS13_CIPHERS="TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+AES256_TLS13_CIPHERS="TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256"
+CHACHA20_TLS13_CIPHERS="TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384"
+
 CHROME_TLS12_CIPHERS="ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA"
+AES256_TLS12_CIPHERS="ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-RSA-AES256-SHA:ECDHE-RSA-AES128-SHA:AES256-GCM-SHA384:AES128-GCM-SHA256:AES256-SHA:AES128-SHA"
+CHACHA20_TLS12_CIPHERS="ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA"
+CBC_PREF_TLS12_CIPHERS="ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-SHA:AES256-SHA:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:AES128-GCM-SHA256:AES256-GCM-SHA384"
 
 # Official reference URLs (synchronized with STANDARDS_LINKS in extension/src/shared/grader.js)
 REF_CHROME_P256_CA="https://blog.google/security/keeping-https-connections-safe-in-chrome/"
@@ -40,22 +49,43 @@ usage() {
   cat <<'EOF'
 Usage: quantum-grade.sh [options] <url>
 
-Grades a URL's TLS / QUIC connection and X.509 certificate chain for post-quantum
-readiness according to GRADING_SPEC.md (v1.0). Requires a post-quantum-ready curl
-client linked against OpenSSL >= 3.5, BoringSSL, AWS-LC, GnuTLS >= 3.8.8, or wolfSSL >= 5.7.
+Grades the TLS / QUIC connection jointly negotiated between client and server
+according to GRADING_SPEC.md (v1.0). Defaults to stock Chrome's ClientHello
+preferences and allows modifying client negotiation behavior in any direction.
+Requires a post-quantum-ready curl client (OpenSSL >= 3.5, BoringSSL, AWS-LC,
+GnuTLS >= 3.8.8, or wolfSSL >= 5.7).
 
-Options:
-  --curl <path>      Explicit path to a PQC-ready curl binary (or set CURL_BIN)
-  --openssl <path>   Explicit path to an openssl binary for X.509 parsing (or set OPENSSL_BIN)
-  --probe-cat5       Advertise SecP384r1MLKEM1024 and MLKEM1024 ahead of X25519MLKEM768
-  --http3            Attempt HTTP/3 (QUIC) if supported by the curl binary
-  --timeout <sec>    Connection timeout in seconds (default: 10)
-  --json             Output machine-readable JSON matching the Chrome Extension schema
-  -h, --help         Show this help text and exit
+Client Key-Exchange Modifiers:
+  --prefer-mlkem1024     Prefer MLKEM1024 / SecP384r1MLKEM1024 ahead of X25519MLKEM768
+  --pqc-only             Offer only post-quantum ML-KEM groups (refuse classical ECDHE)
+  --no-pqc               Disable ML-KEM and offer only classical X25519:P-256:P-384
+  --classical-only       Alias for --no-pqc
+  --curves <list>        Explicit colon-separated ClientHello key-exchange groups
+
+Client Cipher Modifiers:
+  --prefer-aes256        Prefer TLS_AES_256_GCM_SHA384 / AES256-GCM first
+  --prefer-aes128        Prefer TLS_AES_128_GCM_SHA256 / AES128-GCM first (default)
+  --prefer-chacha20      Prefer ChaCha20-Poly1305 first (mobile / non-AES-NI profile)
+  --prefer-cbc           Prefer legacy TLS 1.2 CBC / Static-RSA suites ahead of AEAD
+  --tls13-ciphers <list> Explicit colon-separated TLS 1.3 cipher suite list
+  --tls12-ciphers <list> Explicit colon-separated TLS 1.2 cipher suite list
+
+Client Protocol & Transport Modifiers:
+  --tls13-only           Require TLS 1.3 minimum (refuse TLS 1.2 fallback)
+  --tls12-only           Cap client at TLS 1.2 maximum (test legacy TLS 1.2 fallback)
+  --http3                Request HTTP/3 (QUIC) transport
+  --http1.1              Force HTTP/1.1 ALPN
+
+General Options:
+  --curl <path>          Explicit path to a PQC-ready curl binary (or set CURL_BIN)
+  --openssl <path>       Explicit path to an openssl binary (or set OPENSSL_BIN)
+  --timeout <sec>        Connection timeout in seconds (default: 10)
+  --json                 Output machine-readable JSON matching the Extension schema
+  -h, --help             Show this help text and exit
 
 Exit Codes:
   0  Grading report completed (including Grade F or N/A targets)
-  1  Invalid CLI arguments or unreachable network host
+  1  Invalid CLI arguments, rejected custom cipher/curve list, or unreachable host
   2  Local curl or openssl client is missing or not post-quantum ready
 EOF
 }
@@ -1208,11 +1238,24 @@ print_refs() {
 # ------------------------- CLI Argument Parsing -------------------------
 EXPLICIT_CURL="${CURL_BIN:-}"
 EXPLICIT_OPENSSL="${OPENSSL_BIN:-}"
-PROBE_CAT5=0
-USE_HTTP3=0
+ACTIVE_CURVES="$CHROME_DEFAULT_CURVES"
+ACTIVE_TLS13_CIPHERS="$CHROME_TLS13_CIPHERS"
+ACTIVE_TLS12_CIPHERS="$CHROME_TLS12_CIPHERS"
+TLS_PROTO_MODE="default"   # default (1.2-1.3), tls13-only, tls12-only
+HTTP_ALPN_MODE="default"   # default, http3, http1.1
+USER_CUSTOM_CRYPTO=0
+CLIENT_MODIFIERS=""
 TIMEOUT_SEC=10
 OUTPUT_JSON=0
 RAW_INPUT_URL=""
+
+append_modifier() {
+  if [ -z "$CLIENT_MODIFIERS" ]; then
+    CLIENT_MODIFIERS="$1"
+  else
+    CLIENT_MODIFIERS="${CLIENT_MODIFIERS} $1"
+  fi
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -1222,10 +1265,58 @@ while [ "$#" -gt 0 ]; do
     --openssl)
       [ "$#" -ge 2 ] || { printf 'ERROR: --openssl requires a path argument.\n' >&2; exit 1; }
       EXPLICIT_OPENSSL="$2"; shift 2 ;;
-    --probe-cat5)
-      PROBE_CAT5=1; shift ;;
+    --prefer-mlkem1024|--probe-cat5)
+      ACTIVE_CURVES="$MLKEM1024_PREF_CURVES"
+      append_modifier "--prefer-mlkem1024"; shift ;;
+    --pqc-only)
+      ACTIVE_CURVES="$PQC_ONLY_CURVES"
+      append_modifier "--pqc-only"; shift ;;
+    --no-pqc|--classical-only)
+      ACTIVE_CURVES="$CLASSICAL_ONLY_CURVES"
+      USER_CUSTOM_CRYPTO=1
+      append_modifier "--no-pqc"; shift ;;
+    --curves)
+      [ "$#" -ge 2 ] || { printf 'ERROR: --curves requires a colon-separated group list.\n' >&2; exit 1; }
+      ACTIVE_CURVES="$2"
+      USER_CUSTOM_CRYPTO=1
+      append_modifier "--curves=${2}"; shift 2 ;;
+    --prefer-aes256)
+      ACTIVE_TLS13_CIPHERS="$AES256_TLS13_CIPHERS"
+      ACTIVE_TLS12_CIPHERS="$AES256_TLS12_CIPHERS"
+      append_modifier "--prefer-aes256"; shift ;;
+    --prefer-aes128)
+      ACTIVE_TLS13_CIPHERS="$CHROME_TLS13_CIPHERS"
+      ACTIVE_TLS12_CIPHERS="$CHROME_TLS12_CIPHERS"
+      append_modifier "--prefer-aes128"; shift ;;
+    --prefer-chacha20)
+      ACTIVE_TLS13_CIPHERS="$CHACHA20_TLS13_CIPHERS"
+      ACTIVE_TLS12_CIPHERS="$CHACHA20_TLS12_CIPHERS"
+      append_modifier "--prefer-chacha20"; shift ;;
+    --prefer-cbc)
+      ACTIVE_TLS12_CIPHERS="$CBC_PREF_TLS12_CIPHERS"
+      append_modifier "--prefer-cbc"; shift ;;
+    --tls13-ciphers)
+      [ "$#" -ge 2 ] || { printf 'ERROR: --tls13-ciphers requires a cipher suite list.\n' >&2; exit 1; }
+      ACTIVE_TLS13_CIPHERS="$2"
+      USER_CUSTOM_CRYPTO=1
+      append_modifier "--tls13-ciphers=${2}"; shift 2 ;;
+    --tls12-ciphers)
+      [ "$#" -ge 2 ] || { printf 'ERROR: --tls12-ciphers requires a cipher suite list.\n' >&2; exit 1; }
+      ACTIVE_TLS12_CIPHERS="$2"
+      USER_CUSTOM_CRYPTO=1
+      append_modifier "--tls12-ciphers=${2}"; shift 2 ;;
+    --tls13-only)
+      TLS_PROTO_MODE="tls13-only"
+      append_modifier "--tls13-only"; shift ;;
+    --tls12-only)
+      TLS_PROTO_MODE="tls12-only"
+      append_modifier "--tls12-only"; shift ;;
     --http3)
-      USE_HTTP3=1; shift ;;
+      HTTP_ALPN_MODE="http3"
+      append_modifier "--http3"; shift ;;
+    --http1.1)
+      HTTP_ALPN_MODE="http1.1"
+      append_modifier "--http1.1"; shift ;;
     --timeout)
       [ "$#" -ge 2 ] || { printf 'ERROR: --timeout requires a numeric value.\n' >&2; exit 1; }
       TIMEOUT_SEC="$2"; shift 2 ;;
@@ -1262,11 +1353,9 @@ fi
 
 parse_url "$TARGET_URL" || true
 
-CURVES_PROFILE_LABEL="Chrome Default (${CHROME_DEFAULT_CURVES})"
-ACTIVE_CURVES="$CHROME_DEFAULT_CURVES"
-if [ "$PROBE_CAT5" -eq 1 ]; then
-  CURVES_PROFILE_LABEL="Category 5 Probe (${CAT5_PROBE_CURVES})"
-  ACTIVE_CURVES="$CAT5_PROBE_CURVES"
+CLIENT_PROFILE_SUMMARY="Stock Chrome Default (connection graded as negotiated)"
+if [ -n "$CLIENT_MODIFIERS" ]; then
+  CLIENT_PROFILE_SUMMARY="Custom (${CLIENT_MODIFIERS} -- connection graded as negotiated)"
 fi
 
 # 2. Handle Non-HTTP(S) schemes or Browser-Protected Store URLs (Spec Section 4.1)
@@ -1332,16 +1421,24 @@ cleanup() {
   rm -rf "$TMPDIR_WORK"
 }
 trap cleanup EXIT INT TERM
+trap 'cleanup; exit 0' PIPE
 
 STDOUT_FILE="${TMPDIR_WORK}/curl_out.txt"
 STDERR_FILE="${TMPDIR_WORK}/curl_err.txt"
 CERT_DIR="${TMPDIR_WORK}/certs"
 mkdir -p "$CERT_DIR"
 
-EXTRA_HTTP_ARGS=()
-if [ "$USE_HTTP3" -eq 1 ]; then
-  EXTRA_HTTP_ARGS+=(--http3)
-fi
+EXTRA_CURL_ARGS=()
+case "$TLS_PROTO_MODE" in
+  tls13-only) EXTRA_CURL_ARGS+=(--tlsv1.3) ;;
+  tls12-only) EXTRA_CURL_ARGS+=(--tlsv1.2 --tls-max 1.2) ;;
+  *)          EXTRA_CURL_ARGS+=(--tlsv1.2) ;;
+esac
+
+case "$HTTP_ALPN_MODE" in
+  http3)   EXTRA_CURL_ARGS+=(--http3) ;;
+  http1.1) EXTRA_CURL_ARGS+=(--http1.1) ;;
+esac
 
 WRITE_FMT='%{certs}
 __QRC_META_START__
@@ -1356,19 +1453,24 @@ VERIFY_ERR_MSG=""
 CURL_RC=0
 
 "$RESOLVED_CURL" -sS -v -L --max-redirs 5 \
-  --tlsv1.2 \
   --connect-timeout "$TIMEOUT_SEC" \
   --max-time "$((TIMEOUT_SEC * 2))" \
   --curves "$ACTIVE_CURVES" \
-  --tls13-ciphers "$CHROME_TLS13_CIPHERS" \
-  --ciphers "$CHROME_TLS12_CIPHERS" \
-  ${EXTRA_HTTP_ARGS[@]+"${EXTRA_HTTP_ARGS[@]}"} \
+  --tls13-ciphers "$ACTIVE_TLS13_CIPHERS" \
+  --ciphers "$ACTIVE_TLS12_CIPHERS" \
+  "${EXTRA_CURL_ARGS[@]}" \
   -o /dev/null \
   -w "$WRITE_FMT" \
   "$TARGET_URL" >"$STDOUT_FILE" 2>"$STDERR_FILE" || CURL_RC=$?
 
-# Runtime guard: exit code 59 means curl rejected --curves X25519MLKEM768
+# Runtime guard: exit code 59 means curl rejected --curves or --ciphers
 if [ "$CURL_RC" -eq 59 ] || grep -Eqi 'failed setting (curves|cipher)' "$STDERR_FILE"; then
+  if [ "$USER_CUSTOM_CRYPTO" -eq 1 ]; then
+    ERR_SUMMARY=$(tail -n 3 "$STDERR_FILE" | tr '\r' ' ' | sed 's/^[[:space:]]*//')
+    printf 'ERROR: curl rejected the requested cipher or curve configuration (exit code %d).\n' "$CURL_RC" >&2
+    if [ -n "$ERR_SUMMARY" ]; then printf 'Details: %s\n' "$ERR_SUMMARY" >&2; fi
+    exit 1
+  fi
   fail_non_pqc_curl "$RESOLVED_CURL" "$RESOLVED_CURL_VERSION" \
     "curl rejected PQC curves list (--curves ${ACTIVE_CURVES}) with exit code ${CURL_RC}."
 fi
@@ -1380,13 +1482,12 @@ if [ "$CURL_RC" -eq 60 ]; then
   VERIFY_ERR_MSG=$(grep -Ei 'SSL certificate problem:|certificate verify failed' "$STDERR_FILE" | tail -n 1 | sed 's/^\*[[:space:]]*//;s/^curl: (60)[[:space:]]*//')
   CURL_RC=0
   "$RESOLVED_CURL" -sS -v -k -L --max-redirs 5 \
-    --tlsv1.2 \
     --connect-timeout "$TIMEOUT_SEC" \
     --max-time "$((TIMEOUT_SEC * 2))" \
     --curves "$ACTIVE_CURVES" \
-    --tls13-ciphers "$CHROME_TLS13_CIPHERS" \
-    --ciphers "$CHROME_TLS12_CIPHERS" \
-    ${EXTRA_HTTP_ARGS[@]+"${EXTRA_HTTP_ARGS[@]}"} \
+    --tls13-ciphers "$ACTIVE_TLS13_CIPHERS" \
+    --ciphers "$ACTIVE_TLS12_CIPHERS" \
+    "${EXTRA_CURL_ARGS[@]}" \
     -o /dev/null \
     -w "$WRITE_FMT" \
     "$TARGET_URL" >"$STDOUT_FILE" 2>"$STDERR_FILE" || CURL_RC=$?
@@ -1531,8 +1632,9 @@ compute_final_grade "$BASE_SCORE" "$EC_POINTS" 0 0 0 "$PROTO_IS_OBSOLETE" "$CERT
 
 # 7. Machine-Readable JSON Mode (--json)
 if [ "$OUTPUT_JSON" -eq 1 ]; then
-  printf '{"specVersion":"%s","url":"%s","origin":"%s","hostname":"%s","scheme":"%s","notApplicable":false,"grade":"%s","verdict":"%s","quantumReady":%s,"baseScore":%d,"extraCreditPoints":%d,"totalScore":%d,"maxBaseScore":100,"maxExtraCredit":25,"components":{"keyExchange":{"displayName":"%s","points":%d,"maxPoints":55,"quantumReady":%s,"isCategory5Kem":%s},"protocol":{"displayName":"%s","points":%d,"maxPoints":20,"isModernTls13":%s,"isObsolete":%s},"cipher":{"displayName":"%s","points":%d,"maxPoints":15,"keyBits":%d,"isAead":%s,"is256BitStrong":%s},"certificate":{"statusLabel":"%s","keySummary":"%s","points":%d,"maxPoints":10,"isPostQuantumCert":%s,"hasP256CaInChain":%s,"hasRsa2048CaInChain":%s,"hasTransitionalKeySize":%s,"isBrokenSecurity":%s}}}\n' \
+  printf '{"specVersion":"%s","clientProfile":"%s","url":"%s","origin":"%s","hostname":"%s","scheme":"%s","notApplicable":false,"grade":"%s","verdict":"%s","quantumReady":%s,"baseScore":%d,"extraCreditPoints":%d,"totalScore":%d,"maxBaseScore":100,"maxExtraCredit":25,"components":{"keyExchange":{"displayName":"%s","points":%d,"maxPoints":55,"quantumReady":%s,"isCategory5Kem":%s},"protocol":{"displayName":"%s","points":%d,"maxPoints":20,"isModernTls13":%s,"isObsolete":%s},"cipher":{"displayName":"%s","points":%d,"maxPoints":15,"keyBits":%d,"isAead":%s,"is256BitStrong":%s},"certificate":{"statusLabel":"%s","keySummary":"%s","points":%d,"maxPoints":10,"isPostQuantumCert":%s,"hasP256CaInChain":%s,"hasRsa2048CaInChain":%s,"hasTransitionalKeySize":%s,"isBrokenSecurity":%s}}}\n' \
     "$SPEC_VERSION" \
+    "$(json_escape "$CLIENT_PROFILE_SUMMARY")" \
     "$(json_escape "$EFFECTIVE_URL")" \
     "$(json_escape "$URL_ORIGIN")" \
     "$(json_escape "$URL_HOSTNAME")" \
@@ -1581,6 +1683,7 @@ printf 'Quantum Readiness Report: %s\n' "$RAW_INPUT_URL"
 printf '========================================================================\n'
 printf 'Grade:             %s (%d/100 -- Base %d/100, Extra Credit +%d)\n' "$FINAL_GRADE" "$TOTAL_SCORE" "$BASE_SCORE" "$EC_POINTS"
 printf 'Verdict:           %s\n' "$FINAL_VERDICT"
+printf 'Client Profile:    %s\n' "$CLIENT_PROFILE_SUMMARY"
 if [ "$EFFECTIVE_URL" != "$RAW_INPUT_URL" ]; then
   printf 'Effective URL:     %s\n' "$EFFECTIVE_URL"
 else
@@ -1669,7 +1772,7 @@ fi
 if [ "$CIPHER_IS_AEAD" -eq 0 ]; then
   emit_rec "Use AEAD Ciphers" "Replace legacy CBC suites with AES-256-GCM or ChaCha20-Poly1305." "$REF_NIST_SP_800_38D"
 elif [ "$KEX_QUANTUM_READY" -eq 1 ] && [ "$CIPHER_IS_256_STRONG" -eq 0 ]; then
-  emit_rec "Optional +5 Bonus" "Prioritize AES-256-GCM (TLS_AES_256_GCM_SHA384) for wider Grover and SHA-384 margin." "$REF_NIST_SP_800_38D"
+  emit_rec "Negotiated Cipher" "Session used ${CIPHER_DISPLAY} (client preference); AES-256-GCM requires client (--prefer-aes256) or server override." "$REF_NIST_SP_800_38D"
 fi
 
 if [ "$REC_NUM" -eq 0 ]; then

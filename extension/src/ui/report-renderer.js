@@ -359,7 +359,7 @@ export function renderQuantumReport(container, report, options = {}) {
         <span class="card-points ${report.extraCreditPoints > 0 ? "full" : ""}">+${report.extraCreditPoints} / +${report.maxExtraCredit} pts</span>
       </div>
       <div class="card-desc">
-        <code>X25519MLKEM768</code> + TLS 1.3 earns Grade A; optional margins unlock A+:
+        Grades this negotiated client-server connection (<code>X25519MLKEM768</code> + TLS 1.3 = Grade A; extra margins unlock A+):
       </div>
       <div class="ec-list">
         ${ecItemsHtml}

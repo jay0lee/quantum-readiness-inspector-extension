@@ -11,6 +11,15 @@ Any future change to point allocations, deductions, Extra Credit rules, or lette
 
 ## 1. Score Model Overview
 
+### 1.1 Core Principle: Grading the Negotiated Client-Server Connection
+
+Both implementations grade **the actual TLS / QUIC connection as jointly negotiated by the client and the server**, rather than an abstract server-only capability ceiling:
+
+- A TLS session's protocol version, key-exchange group, and symmetric cipher are determined together by what the **client advertises and prefers** in its `ClientHello` and whether the **server honors client preference or enforces server preference**.
+- Outside enterprise administrators configuring browser policies (or CLI users overriding client flags), real-world users rely on default client negotiation. Grading the negotiated connection therefore reflects the actual cryptographic posture protecting live traffic.
+- In the **Chrome Extension**, the client is the running Chrome instance (using stock Chrome defaults or active Chrome Enterprise policies).
+- In **`quantum-grade.sh`**, the client defaults to stock Chrome's `ClientHello` preferences for 1:1 baseline parity, and provides CLI flags (Section 5) to strengthen, weaken, or customize client negotiation behavior (e.g., preferring `ML-KEM-1024` or `AES-256-GCM`, preferring `ChaCha20` or legacy `CBC`, disabling PQC via `--no-pqc`, or restricting transport to `--tls12-only` or `--tls13-only`).
+
 Every inspectable network connection is evaluated on a **100-point Base Rubric** across four pillars, plus up to **+25 Extra Credit points** for defense-in-depth post-quantum margins:
 
 | Component | Maximum Points | Purpose |
@@ -23,14 +32,14 @@ Every inspectable network connection is evaluated on a **100-point Base Rubric**
 | **Extra Credit Bonus** | **`+25`** | `+10` Category 5 `ML-KEM-1024`, `+5` `AES-256` AEAD cipher (`AES-256-GCM` / `TLS_AES_256_GCM_SHA384`), `+10` PQC / Merkle Tree Certificate |
 | **Maximum Total Score** | **`125`** | Reported as `<totalScore>/100` (e.g., `105/100`) |
 
-### 1.1 Classical Key-Exchange Base Score Cap
+### 1.2 Classical Key-Exchange Base Score Cap
 
 A connection without post-quantum key exchange remains exposed to Harvest-Now-Decrypt-Later (HNDL) traffic recording regardless of its symmetric cipher or certificate key size. Therefore:
 
 - If `keyExchange.quantumReady == false`, `baseScore = min(63, kexPoints + protocolPoints + cipherPoints + certPoints)`.
 - Note: Under the pillar maximums for classical key exchange (`18 + 20 + 15 + 10 = 63`), classical connections naturally peak at `63/100` (`D`).
 
-### 1.2 Extra Credit Eligibility Gate
+### 1.3 Extra Credit Eligibility Gate
 
 Extra Credit points are **only awarded** when all four baseline security invariants hold:
 
@@ -189,17 +198,37 @@ Evaluated in order:
 
 ---
 
-## 5. Client Handshake Parity Profile (Chrome vs. `curl`)
+## 5. Client Handshake Profiles & CLI Modifiers
 
-Because TLS servers may select different key-exchange groups or symmetric ciphers depending on the client's `ClientHello` preference order, `quantum-grade.sh` configures `curl` to send Chrome's exact default TLS preferences so scores match the Chrome Extension 1:1:
+Because scores reflect the **jointly negotiated client-server connection**, `quantum-grade.sh` defaults to stock desktop Chrome's `ClientHello` preference order and exposes explicit CLI flags to modify client negotiation behavior in any direction (strengthening, weakening/downgrading, or testing alternative client profiles):
 
-- **Default Key-Exchange Groups (`--curves`):**
+### 5.1 Default Profile (Stock Chrome Parity)
+
+- **Protocol Range:** `TLS 1.2` – `TLS 1.3` (`--tlsv1.2`)
+- **Key-Exchange Groups (`--curves`):**
   `X25519MLKEM768:X25519:P-256:P-384`
-  *(Optional CLI flag `--probe-cat5` prepends `SecP384r1MLKEM1024:MLKEM1024:` to actively test whether a server supports NIST Category 5 ML-KEM beyond Chrome's default ClientHello.)*
 - **TLS 1.3 Cipher Suites (`--tls13-ciphers`):**
   `TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256`
 - **TLS 1.2 Cipher Suites (`--ciphers`):**
   `ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-RSA-AES128-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA`
+
+### 5.2 CLI Client-Behavior Modifiers (`quantum-grade.sh`)
+
+| Dimension | CLI Flag | Effect on Client Negotiation |
+| :--- | :--- | :--- |
+| **Key Exchange** | `--prefer-mlkem1024` | Advertises `MLKEM1024:SecP384r1MLKEM1024` ahead of `X25519MLKEM768:X25519:P-256:P-384` (enterprise policy / Category 5 preference) |
+| **Key Exchange** | `--pqc-only` | Offers only post-quantum `ML-KEM` groups (`X25519MLKEM768:SecP384r1MLKEM1024:MLKEM1024:SecP256r1MLKEM768:MLKEM768`), refusing classical fallback |
+| **Key Exchange** | `--no-pqc` / `--classical-only` | Disables all `ML-KEM` groups (`X25519:P-256:P-384`), simulating a legacy non-PQC client or disabled PQC policy |
+| **Key Exchange** | `--curves <list>` | Sends an explicit colon-separated `ClientHello` group list (e.g., `P-384:P-256` or `P-256`) |
+| **Symmetric Cipher** | `--prefer-aes256` | Places `TLS_AES_256_GCM_SHA384` first in TLS 1.3 and `AES256-GCM` ahead of `AES128-GCM` in TLS 1.2 |
+| **Symmetric Cipher** | `--prefer-aes128` | Places `TLS_AES_128_GCM_SHA256` and `AES128-GCM` first (stock desktop Chrome default) |
+| **Symmetric Cipher** | `--prefer-chacha20` | Places `TLS_CHACHA20_POLY1305_SHA256` and `ECDHE-*-CHACHA20-POLY1305` first (mobile / non-AES-NI client behavior) |
+| **Symmetric Cipher** | `--prefer-cbc` | Places legacy TLS 1.2 CBC / Static-RSA suites ahead of AEAD suites to test whether a server accepts weak ciphers when preferred by legacy clients |
+| **Symmetric Cipher** | `--tls13-ciphers <list>` | Sends an explicit colon-separated TLS 1.3 cipher suite list |
+| **Symmetric Cipher** | `--tls12-ciphers <list>` | Sends an explicit colon-separated TLS 1.2 cipher suite list |
+| **Protocol / ALPN** | `--tls13-only` | Requires TLS 1.3 minimum (`--tlsv1.3`), refusing TLS 1.2 fallback |
+| **Protocol / ALPN** | `--tls12-only` | Caps client at TLS 1.2 maximum (`--tlsv1.2 --tls-max 1.2`) to audit legacy TLS 1.2 handshake fallback |
+| **Protocol / ALPN** | `--http3` / `--http1.1` | Requests HTTP/3 (`QUIC`) or forces HTTP/1.1 transport |
 
 ---
 
