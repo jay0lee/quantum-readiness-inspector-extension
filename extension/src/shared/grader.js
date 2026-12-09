@@ -492,6 +492,7 @@ export function analyzeCipher(cipher = "", mac = "") {
       (!rawMac && (upper.startsWith("TLS_AES_") || upper.startsWith("TLS_CHACHA20"))));
 
   const cipherSpecLink = isChaCha20 ? STANDARDS_LINKS.RFC_8439 : STANDARDS_LINKS.NIST_SP_800_38D;
+  const isAes256Aead = !isChaCha20 && cipherWithoutHash.includes("AES") && keyBits >= 256;
 
   if (isAead) {
     return {
@@ -501,12 +502,14 @@ export function analyzeCipher(cipher = "", mac = "") {
       keyBits,
       quantumGroverBits: keyBits / 2,
       isAead: true,
-      is256BitStrong: keyBits >= 256,
+      is256BitStrong: isAes256Aead,
       points: 15,
       maxPoints: 15,
-      explanation: keyBits >= 256
-        ? "256-bit AEAD retains ~128-bit margin under Grover's search (+5 bonus)."
-        : "Practically quantum-safe AEAD; 256-bit ciphers add CNSA 2.0 Grover margin.",
+      explanation: isAes256Aead
+        ? "AES-256 AEAD retains ~128-bit margin under Grover's search (+5 bonus)."
+        : isChaCha20
+          ? "Modern 256-bit stream AEAD; +5 Extra Credit requires AES-256-GCM (SHA-384)."
+          : "Practically quantum-safe 128-bit AEAD; AES-256-GCM adds ~128-bit Grover margin.",
       links: [cipherSpecLink, STANDARDS_LINKS.NSA_CNSA2]
     };
   }
@@ -1113,22 +1116,22 @@ function buildExtraCreditItems({ kex, cipher, cert, eligible }) {
       met: Boolean(kex.isCategory5Kem),
       awarded: Boolean(eligible && kex.isCategory5Kem),
       detail: kex.isCategory5Kem
-        ? `Negotiated ${kex.displayName} (NIST Category 5 / CNSA 2.0).`
-        : "Optional: ML-KEM-768 earns Grade A; ML-KEM-1024 adds CNSA 2.0 margin.",
+        ? `Negotiated ${kex.displayName} (NIST Category 5 margin).`
+        : "Optional: ML-KEM-768 earns Grade A; ML-KEM-1024 adds Category 5 margin.",
       link: STANDARDS_LINKS.FIPS_203
     },
     {
       id: "cipher256",
-      title: "256-bit Grover-Resistant Cipher",
+      title: "AES-256 Grover-Resistant Cipher",
       points: 5,
       met: Boolean(cipher.is256BitStrong),
       awarded: Boolean(eligible && cipher.is256BitStrong),
       detail: cipher.is256BitStrong
         ? eligible
-          ? `${cipher.displayName} keeps ~128-bit strength under Grover's search.`
-          : `${cipher.displayName} is 256-bit (activates once ML-KEM is enabled).`
-        : "Optional: AES-256-GCM or ChaCha20-Poly1305 keeps 128-bit Grover strength.",
-      link: STANDARDS_LINKS.NSA_CNSA2
+          ? `${cipher.displayName} keeps ~128-bit AES margin under Grover's search.`
+          : `${cipher.displayName} is AES-256 (activates once ML-KEM is enabled).`
+        : "Optional: AES-256-GCM (TLS_AES_256_GCM_SHA384) adds 128-bit Grover & SHA-384 margin.",
+      link: STANDARDS_LINKS.NIST_SP_800_38D
     },
     {
       id: "pqcert",
@@ -1225,8 +1228,8 @@ function buildRecommendations({ kex, proto, cipher, cert }) {
   } else if (kex.quantumReady && !cipher.is256BitStrong) {
     recs.push({
       title: "Optional +5 Bonus",
-      text: "Prioritize 256-bit TLS 1.3 suites (AES-256-GCM / ChaCha20) for Grover margin.",
-      link: STANDARDS_LINKS.NSA_CNSA2
+      text: "Prioritize AES-256-GCM (TLS_AES_256_GCM_SHA384) for wider Grover & SHA-384 margin.",
+      link: STANDARDS_LINKS.NIST_SP_800_38D
     });
   }
 
@@ -1235,7 +1238,7 @@ function buildRecommendations({ kex, proto, cipher, cert }) {
       title: "Posture Verified",
       text:
         cert.isPostQuantumCert && kex.isCategory5Kem
-          ? "Meets full CNSA 2.0 & post-quantum authentication benchmarks."
+          ? "Meets Category 5 KEM & post-quantum authentication benchmarks."
           : "ML-KEM protects traffic today; track Merkle Tree Certs for PQC auth next.",
       link: cert.isPostQuantumCert ? STANDARDS_LINKS.FIPS_204 : STANDARDS_LINKS.IETF_MTC
     });

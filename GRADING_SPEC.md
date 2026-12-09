@@ -20,7 +20,7 @@ Every inspectable network connection is evaluated on a **100-point Base Rubric**
 | **3. Symmetric Cipher** | `15` | Authenticated encryption (AEAD) and effective bit security under Grover's search algorithm |
 | **4. Server Certificate & CA Chain** | `10` | Certificate trust, leaf key margin, CA chain key sizes (including Chrome's March 2027 `P-256` CA distrust), and PQC/MTC authentication |
 | **Base Score Subtotal** | **`100`** | Sum of Pillars 1–4 (capped at `63` if `quantumReady == false`) |
-| **Extra Credit Bonus** | **`+25`** | `+10` Category 5 `ML-KEM-1024`, `+5` 256-bit AEAD cipher, `+10` PQC / Merkle Tree Certificate |
+| **Extra Credit Bonus** | **`+25`** | `+10` Category 5 `ML-KEM-1024`, `+5` `AES-256` AEAD cipher (`AES-256-GCM` / `TLS_AES_256_GCM_SHA384`), `+10` PQC / Merkle Tree Certificate |
 | **Maximum Total Score** | **`125`** | Reported as `<totalScore>/100` (e.g., `105/100`) |
 
 ### 1.1 Classical Key-Exchange Base Score Cap
@@ -78,13 +78,14 @@ Normalize the concatenated key-exchange group and algorithm string by uppercasin
 
 Note: Hash suffixes in TLS 1.3 / 1.2 cipher suite names (such as `_SHA256` in `TLS_AES_128_GCM_SHA256` or `-SHA256` in `ECDHE-RSA-AES128-GCM-SHA256`) identify the HKDF/PRF hash function and have **no relation** to either elliptic-curve `P-256` or symmetric cipher key length. Implementations **must strip trailing `[-_]SHA(1|224|256|384|512)$` before inspecting the bulk cipher name for `128` vs. `256`** so `TLS_AES_128_GCM_SHA256` is classified as a **128-bit** cipher (`+0` Extra Credit), never a 256-bit cipher.
 
-| Precedence | Negotiated Cipher & MAC | `isAead` | `is256BitStrong` | Effective Grover Strength | Points |
+| Precedence | Negotiated Cipher & MAC | `isAead` | `is256BitStrong` (Earns `+5` EC) | Effective Grover Strength | Points |
 | :---: | :--- | :---: | :---: | :---: | :---: |
 | 1 | Empty / none | `false` | `false` | `0` bits | **`0`** |
 | 2 | Contains `RC4`, `3DES`, `DES`, `NULL`, `EXPORT`, or MAC is `MD5` | `false` | `false` | `<= 56` bits | **`0`** |
-| 3 | AEAD (`GCM`, `POLY1305`, `CCM`, or TLS 1.3 `TLS_AES_*` / `CHACHA20`) with 256-bit key (`256` or `CHACHA20`) | `true` | `true` | `~128` bits | **`15`** |
-| 4 | AEAD (`GCM`, `CCM`, or TLS 1.3 `TLS_AES_128_*`) with 128-bit key | `true` | `false` | `~64` bits | **`15`** |
-| 5 | Non-AEAD block cipher (e.g., `AES_128_CBC`, `AES_256_CBC`, `AES128-SHA`, `ECDHE-RSA-AES256-SHA384`) | `false` | `false` | `64–128` bits (non-AEAD) | **`5`** |
+| 3 | `AES-256` AEAD (`AES_256_GCM`, `TLS_AES_256_GCM_SHA384`, `AES_256_CCM`) | `true` | `true` | `~128` bits (`SHA-384` HKDF in TLS 1.3) | **`15`** |
+| 4 | `ChaCha20-Poly1305` AEAD (`TLS_CHACHA20_POLY1305_SHA256`, `CHACHA20_POLY1305`) | `true` | `false` | `~128` bits (`SHA-256` HKDF; `+0` EC) | **`15`** |
+| 5 | 128-bit AEAD (`AES_128_GCM`, `TLS_AES_128_GCM_SHA256`, `AES_128_CCM`) | `true` | `false` | `~64` bits | **`15`** |
+| 6 | Non-AEAD block cipher (e.g., `AES_128_CBC`, `AES_256_CBC`, `AES128-SHA`, `ECDHE-RSA-AES256-SHA384`) | `false` | `false` | `64–128` bits (non-AEAD) | **`5`** |
 
 ---
 
@@ -142,7 +143,7 @@ Standard `X25519MLKEM768` + `TLS 1.3` + `AES-128-GCM` + strong `P-384`/`RSA-3072
 | Extra Credit ID | Title | Points | Condition (`met`) | Awarded (`awarded`) |
 | :--- | :--- | :---: | :--- | :---: |
 | `mlkem1024` | **Category 5 KEM (`ML-KEM-1024`)** | **`+10`** | `keyExchange.isCategory5Kem == true` | `eligible && met` |
-| `cipher256` | **256-bit Grover-Resistant Cipher** | **`+5`** | `cipher.is256BitStrong == true` (`AES-256-GCM`, `AES-256-CCM`, `ChaCha20-Poly1305`) | `eligible && met` |
+| `cipher256` | **AES-256 Grover-Resistant Cipher** | **`+5`** | `cipher.is256BitStrong == true` (`AES-256-GCM` / `TLS_AES_256_GCM_SHA384` / `AES-256-CCM`; excludes `ChaCha20-Poly1305`) | `eligible && met` |
 | `pqcert` | **Post-Quantum Server Certificate** | **`+10`** | `certificate.isPostQuantumCert == true` (`ML-DSA`, `SLH-DSA`, `FN-DSA`, Composite, or IETF `MTC`) | `eligible && met` |
 
 ---

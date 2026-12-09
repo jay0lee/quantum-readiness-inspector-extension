@@ -369,7 +369,7 @@ assertEq(repQuic256.extraCreditPoints, 5, "AES_256_GCM adds +5 Grover extra cred
 assertEq(repQuic256.totalScore, 103, "Total score 103/100");
 assertEq(repQuic256.grade, "A+", "Unlocks A+ with extra credit");
 
-// 3. MLKEM1024 / SecP384r1MLKEM1024 + ChaCha20-Poly1305 + P-384 cert -> Grade A+ (115/100)
+// 3. MLKEM1024 / SecP384r1MLKEM1024 + ChaCha20-Poly1305 + P-384 cert -> Grade A+ (110/100; ChaCha20 gets 15/15 base, +0 EC)
 const repMlkem1024 = evaluateConnection({{
   url: "https://cat5.example/",
   securityState: "secure",
@@ -384,8 +384,10 @@ const repMlkem1024 = evaluateConnection({{
   }}
 }});
 assertEq(repMlkem1024.baseScore, 100, "MLKEM1024 + P-384 cert base score 100");
-assertEq(repMlkem1024.extraCreditPoints, 15, "+10 MLKEM1024 + +5 ChaCha20 256-bit");
-assertEq(repMlkem1024.totalScore, 115, "Total score 115/100");
+assertEq(repMlkem1024.components.cipher.points, 15, "ChaCha20-Poly1305 earns full 15/15 base AEAD points");
+assertEq(repMlkem1024.components.cipher.is256BitStrong, false, "ChaCha20-Poly1305 does NOT earn AES-256 Extra Credit");
+assertEq(repMlkem1024.extraCreditPoints, 10, "+10 MLKEM1024 only (+0 for ChaCha20)");
+assertEq(repMlkem1024.totalScore, 110, "Total score 110/100");
 assertEq(repMlkem1024.grade, "A+", "MLKEM1024 earns A+");
 
 // 4. Maximum Post-Quantum Stack: Pure MLKEM1024 + AES-256-GCM + ML-DSA-65 Cert -> A+ (125/100)
@@ -1077,6 +1079,15 @@ def run_cli_parity_tests():
                 "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
                 "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
                 "cipher_js": "TLS_AES_128_GCM_SHA256", "mac_js": "", "cipher_curl": "TLS_AES_128_GCM_SHA256",
+                "chain": ["p384", "p384"], "verify_ok": True,
+                "expected_base": 100, "expected_ec": 0, "expected_total": 100, "expected_grade": "A",
+            },
+            {
+                "name": "Hybrid Cat-3 + ChaCha20-Poly1305 + Strong chain -> 100/100 Grade A (15/15 base, 0 EC)",
+                "url": "https://chacha20-grade-a.example/",
+                "proto_js": "TLS 1.3", "proto_curl": "TLSv1.3", "http_ver": "2",
+                "kex_js": "", "group_js": "X25519MLKEM768", "group_curl": "X25519MLKEM768",
+                "cipher_js": "TLS_CHACHA20_POLY1305_SHA256", "mac_js": "", "cipher_curl": "TLS_CHACHA20_POLY1305_SHA256",
                 "chain": ["p384", "p384"], "verify_ok": True,
                 "expected_base": 100, "expected_ec": 0, "expected_total": 100, "expected_grade": "A",
             },

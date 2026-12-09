@@ -37,7 +37,7 @@ Full mathematical point rules, deduction precedents, Extra Credit eligibility ga
 A website with **`TLS 1.3` + `X25519MLKEM768` + `AES_128_GCM` + strong `P-384` / `RSA-3072+` certificate** earns **`100/100` (Grade `A`)** (`98/100` Grade `A` with a transitional `RSA-2048` or `EC-256` certificate). Extra Credit rewards higher security margins and Phase-2 post-quantum authentication on quantum-ready connections:
 
 - **`+10 pts` — NIST Category 5 KEM (`ML-KEM-1024`)**: Negotiating `SecP384r1MLKEM1024`, `X448MLKEM1024`, or `MLKEM1024`.
-- **`+5 pts` — 256-bit Grover-Resistant Symmetric Cipher**: Negotiating `AES_256_GCM` or `CHACHA20_POLY1305` (~128-bit post-quantum strength against Grover's search algorithm).
+- **`+5 pts` — AES-256 Grover-Resistant Symmetric Cipher**: Negotiating `AES_256_GCM` / `TLS_AES_256_GCM_SHA384` (~128-bit post-quantum strength against Grover's search algorithm paired with `SHA-384` HKDF; `ChaCha20-Poly1305` earns full `15/15` base AEAD points without Extra Credit).
 - **`+10 pts` — Post-Quantum Server Certificate**: Server authenticates with a post-quantum or composite hybrid X.509 certificate (`ML-DSA`, `SLH-DSA`, `FN-DSA`, Composite ML-DSA).
 
 ### Letter Grades (Classic Plus/Minus Scale)

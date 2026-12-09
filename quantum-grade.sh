@@ -697,14 +697,18 @@ grade_cipher() {
     if [ "$is_chacha" -eq 1 ]; then spec_ref="$REF_RFC_8439"; fi
     CIPHER_REFS="$spec_ref $REF_NSA_CNSA2"
 
-    if [ "$CIPHER_BITS" -ge 256 ]; then
+    if [ "$is_chacha" -eq 0 ] && printf '%s' "$cipher_no_hash" | grep -q 'AES' && [ "$CIPHER_BITS" -ge 256 ]; then
       CIPHER_IS_256_STRONG=1
-      CIPHER_RULE="+15/15 pts -- 256-bit AEAD cipher (~128-bit Grover strength; eligible for +5 Extra Credit)."
-      CIPHER_ASSESSMENT="256-bit AEAD retains ~128-bit margin under Grover's search (+5 bonus)."
+      CIPHER_RULE="+15/15 pts -- AES-256 AEAD cipher (~128-bit Grover strength; eligible for +5 Extra Credit)."
+      CIPHER_ASSESSMENT="AES-256 AEAD retains ~128-bit margin under Grover's search (+5 bonus)."
+    elif [ "$is_chacha" -eq 1 ]; then
+      CIPHER_IS_256_STRONG=0
+      CIPHER_RULE="+15/15 pts -- 256-bit ChaCha20-Poly1305 AEAD (+0 Extra Credit; +5 bonus requires AES-256-GCM)."
+      CIPHER_ASSESSMENT="Modern 256-bit stream AEAD; +5 Extra Credit requires AES-256-GCM (SHA-384)."
     else
       CIPHER_IS_256_STRONG=0
-      CIPHER_RULE="+15/15 pts -- 128-bit AEAD cipher (~64-bit Grover strength; +5 Extra Credit requires 256-bit key)."
-      CIPHER_ASSESSMENT="Practically quantum-safe AEAD; 256-bit ciphers add CNSA 2.0 Grover margin."
+      CIPHER_RULE="+15/15 pts -- 128-bit AEAD cipher (~64-bit Grover strength; +5 Extra Credit requires AES-256-GCM)."
+      CIPHER_ASSESSMENT="Practically quantum-safe 128-bit AEAD; AES-256-GCM adds ~128-bit Grover margin."
     fi
     return 0
   fi
@@ -1674,17 +1678,17 @@ else
 fi
 
 if [ "$EC_CAT5_AWARDED" -gt 0 ]; then
-  printf '  - [+10 / +10 pts] Category 5 KEM (ML-KEM-1024): AWARDED -- Negotiated %s (NIST Category 5 / CNSA 2.0).\n' "$KEX_DISPLAY"
+  printf '  - [+10 / +10 pts] Category 5 KEM (ML-KEM-1024): AWARDED -- Negotiated %s (NIST Category 5 margin).\n' "$KEX_DISPLAY"
 else
-  printf '  - [ +0 / +10 pts] Category 5 KEM (ML-KEM-1024): NOT AWARDED -- Optional CNSA 2.0 Category 5 KEM not negotiated.\n'
+  printf '  - [ +0 / +10 pts] Category 5 KEM (ML-KEM-1024): NOT AWARDED -- Optional Category 5 ML-KEM-1024 not negotiated.\n'
 fi
 
 if [ "$EC_CIPH256_AWARDED" -gt 0 ]; then
-  printf '  - [ +5 /  +5 pts] 256-bit Grover-Resistant Cipher: AWARDED -- %s retains ~128-bit strength under Grover search.\n' "$CIPHER_DISPLAY"
+  printf '  - [ +5 /  +5 pts] AES-256 Grover-Resistant Cipher: AWARDED -- %s retains ~128-bit AES margin under Grover search.\n' "$CIPHER_DISPLAY"
 elif [ "$CIPHER_IS_256_STRONG" -eq 1 ]; then
-  printf '  - [ +0 /  +5 pts] 256-bit Grover-Resistant Cipher: NOT AWARDED -- %s is 256-bit, but Extra Credit activates only with PQC key exchange.\n' "$CIPHER_DISPLAY"
+  printf '  - [ +0 /  +5 pts] AES-256 Grover-Resistant Cipher: NOT AWARDED -- %s is AES-256, but Extra Credit activates only with PQC key exchange.\n' "$CIPHER_DISPLAY"
 else
-  printf '  - [ +0 /  +5 pts] 256-bit Grover-Resistant Cipher: NOT AWARDED -- Negotiated %d-bit cipher (256-bit AES-256-GCM or ChaCha20-Poly1305 required).\n' "$CIPHER_BITS"
+  printf '  - [ +0 /  +5 pts] AES-256 Grover-Resistant Cipher: NOT AWARDED -- Negotiated %s (AES-256-GCM / TLS_AES_256_GCM_SHA384 required).\n' "$CIPHER_DISPLAY"
 fi
 
 if [ "$EC_PQCERT_AWARDED" -gt 0 ]; then
@@ -1740,12 +1744,12 @@ fi
 if [ "$CIPHER_IS_AEAD" -eq 0 ]; then
   emit_rec "Use AEAD Ciphers" "Replace legacy CBC suites with AES-256-GCM or ChaCha20-Poly1305." "$REF_NIST_SP_800_38D"
 elif [ "$KEX_QUANTUM_READY" -eq 1 ] && [ "$CIPHER_IS_256_STRONG" -eq 0 ]; then
-  emit_rec "Optional +5 Bonus" "Prioritize 256-bit TLS 1.3 suites (AES-256-GCM / ChaCha20) for Grover margin." "$REF_NSA_CNSA2"
+  emit_rec "Optional +5 Bonus" "Prioritize AES-256-GCM (TLS_AES_256_GCM_SHA384) for wider Grover and SHA-384 margin." "$REF_NIST_SP_800_38D"
 fi
 
 if [ "$REC_NUM" -eq 0 ]; then
   if [ "$CERT_IS_PQ" -eq 1 ] && [ "$KEX_IS_CAT5" -eq 1 ]; then
-    emit_rec "Posture Verified" "Meets full CNSA 2.0 and post-quantum authentication benchmarks." "$REF_FIPS_204"
+    emit_rec "Posture Verified" "Meets Category 5 KEM and post-quantum authentication benchmarks." "$REF_FIPS_204"
   else
     emit_rec "Posture Verified" "ML-KEM protects traffic today; track Merkle Tree Certs for PQC auth next." "$REF_IETF_MTC"
   fi
